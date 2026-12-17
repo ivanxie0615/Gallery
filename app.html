@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Gallery</title>
+<style>
+/* Change the look here. The page stays grey on purpose so the pictures carry the colour. */
+:root{
+  --wall:#e6e7ea; --panel:#f6f6f8; --ink:#1b1c21; --soft:#575a64; --line:#c9cbd2; --out:#b3213f;
+  --gap:6px; --row:210px;
+  --face:"Avenir Next","Segoe UI Variable Text","Segoe UI",Seravek,Ubuntu,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{--wall:#26272c;--panel:#32343a;--ink:#f1f1f4;--soft:#b0b3bd;--line:#4a4c55;--out:#ff8ba0}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--wall);color:var(--ink);font:16px/1.5 var(--face);color-scheme:light dark}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+a{color:inherit}
+p{margin:0 0 12px;max-width:65ch}
+h2{font-size:1.5rem;line-height:1.25;font-weight:600;margin:0 0 8px;text-wrap:balance}
+h3{font-size:1.05rem;font-weight:600;margin:0 0 4px}
+.soft{color:var(--soft)}
+
+header{display:flex;align-items:baseline;gap:8px 28px;flex-wrap:wrap;padding:18px 20px 12px}
+h1{font-size:1.5rem;font-weight:600;margin:0;letter-spacing:-.01em}
+nav{display:flex;gap:4px 20px;flex-wrap:wrap}
+nav button{background:none;border:0;border-bottom:2px solid transparent;padding:4px 0;color:var(--soft)}
+nav button[aria-current]{color:var(--ink);border-color:var(--ink);font-weight:600}
+main{padding:0 20px 60px}
+
+/* the colour strip: every picture in the library is one stripe */
+#strip{display:flex;height:52px;margin:0 0 12px;border-radius:8px;overflow:hidden}
+#strip button{border:0;padding:0;min-width:10px;transition:flex-grow .25s}
+#strip button:focus-visible{outline-offset:-5px;outline-color:#fff;box-shadow:inset 0 0 0 2px #000}
+#strip.picked button:not([aria-pressed=true]){opacity:.28}
+
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bar .push{margin-left:auto}
+input[type=search],input[type=text],input[type=password],select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:42px;min-width:0}
+input[type=search]{flex:1 1 220px;max-width:420px}
+select{padding-right:6px}
+label.inline{display:inline-flex;gap:8px;align-items:center}
+input[type=range],input[type=checkbox]{accent-color:var(--ink)}
+input[type=checkbox]{width:18px;height:18px;flex:none}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 14px;min-height:42px;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--soft)}
+.btn.main{background:var(--ink);color:var(--wall);border-color:var(--ink);font-weight:600}
+.btn.bad{color:var(--out)}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--wall);border-color:var(--ink)}
+.btn:disabled{opacity:.5;cursor:default}
+
+.grid{display:flex;flex-wrap:wrap;gap:var(--gap)}
+.grid::after{content:"";flex:1e5 0 0}
+.tile{position:relative;flex:var(--r) 1 calc(var(--r)*var(--row));aspect-ratio:var(--r);min-width:0;max-width:calc(var(--r)*var(--row)*1.8);padding:0;border:0;border-radius:4px;overflow:hidden;background:var(--c,var(--line));display:block}
+.tile img,.tile video{width:100%;height:100%;object-fit:cover;display:block}
+.tile .note{position:absolute;inset:0;display:grid;place-content:center;padding:8px;text-align:center;overflow:hidden;overflow-wrap:anywhere;background:var(--panel);font-size:.85rem}
+.tile .kind{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.72);color:#fff;border-radius:4px;padding:0 6px;font-size:.75rem;line-height:20px}
+.tile[aria-pressed=true]{outline:4px solid var(--ink);outline-offset:-4px}
+.tile[aria-pressed=true] img,.tile[aria-pressed=true] video{opacity:.45}
+.review .tile[aria-pressed=true]{outline-color:var(--out);background:var(--panel)}
+.review .tile[aria-pressed=true] img,.review .tile[aria-pressed=true] video{opacity:.18;filter:grayscale(1)}
+.tile .state{display:none;position:absolute;inset:0;place-content:center;font-weight:600;font-size:.95rem}
+.tile[aria-pressed=true] .state{display:grid}
+.cell{position:relative;display:flex;flex:var(--r) 1 calc(var(--r)*var(--row));max-width:calc(var(--r)*var(--row)*1.8)}
+.cell .tile{flex:1;max-width:none}
+.zoom{position:absolute;right:6px;top:6px;width:34px;height:34px;border:0;border-radius:4px;background:rgba(0,0,0,.72);color:#fff;display:grid;place-content:center}
+.small .kind{display:none}
+.small{--gap:2px}
+
+.dock{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 20px;margin:16px -20px 0;background:var(--wall);border-top:1px solid var(--line);z-index:3}
+.empty{padding:48px 0}
+
+.steps{list-style:none;counter-reset:s;padding:0;margin:20px 0 0;max-width:760px}
+.steps>li{counter-increment:s;padding:20px 0 20px 48px;border-top:1px solid var(--line);position:relative}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:14px;font-size:1.5rem;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.row input{flex:1 1 260px}
+.msg{margin:8px 0;padding:10px 14px;border-radius:6px;background:var(--panel);max-width:70ch;overflow-wrap:anywhere}
+.msg.bad{color:var(--out)}
+code{background:var(--panel);padding:2px 6px;border-radius:4px;overflow-wrap:anywhere;font-size:.9em}
+.drop{border:2px dashed var(--line);border-radius:8px;padding:24px;max-width:760px}
+.drop.over{border-color:var(--ink)}
+
+dialog{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--wall);color:var(--ink)}
+dialog[open]{display:grid;grid-template-columns:minmax(0,1fr) 300px}
+.stage{position:relative;display:grid;place-items:center;min-height:0;min-width:0;height:100dvh;padding:20px 64px}
+.stage img,.stage video{max-width:100%;max-height:calc(100dvh - 40px);object-fit:contain}
+.side{background:var(--panel);padding:20px;overflow:auto;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.side p{margin:0;overflow-wrap:anywhere}
+.arrow{position:absolute;top:0;bottom:0;width:60px;border:0;background:none;font-size:2rem}
+.arrow.prev{left:0}.arrow.next{right:0}
+.sw{display:flex;gap:4px}.sw i{width:28px;height:28px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.4)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags button{border:1px solid var(--line);background:none;border-radius:99px;padding:2px 12px;min-height:32px}
+@media (max-width:760px){
+  :root{--row:130px}
+  header,main{padding-left:12px;padding-right:12px}
+  .dock{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px}
+  dialog[open]{grid-template-columns:1fr;grid-template-rows:68dvh auto;overflow:auto}
+  .stage{height:68dvh;padding:8px 44px}.stage img,.stage video{max-height:calc(68dvh - 16px)}
+  .arrow{width:44px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1 id="title">Gallery</h1><nav id="nav" aria-label="Sections"></nav></header>
+<main id="main"></main>
+<dialog id="box" aria-label="Viewer"></dialog>
+<!--DATA-->
+<script>
+"use strict";
+const LIVE = !window.SITE;                 // true in the app, false on the published site
+let items = [], meta = {}, tab = "gallery";
+const $ = s => document.querySelector(s), main = $("#main");
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "style") for (const [p, x] of Object.entries(v)) e.style.setProperty(p, x);
+    else if (k in e && typeof v !== "string") e[k] = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  e.append(...kids.flat().filter(k => k != null && k !== false));
+  return e;
+}
+async function post(path, body, raw) {
+  const r = await fetch(path, {method: "POST", headers: {"X-Gallery": "1"}, body: raw || JSON.stringify(body || {})})
+    .catch(() => { throw Error("The app isn't answering. Check that the gallery.py window is still open."); });
+  const d = await r.json();
+  if (!r.ok) throw Error(d.error || "That didn't work.");
+  return d;
+}
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
+const web = u => /^https?:\/\//i.test(u || "") ? u : null;
+
+/* ---------- colour ---------- */
+const FAMILIES = ["red","orange","yellow","green","teal","blue","purple","pink","brown","white","grey","black"];
+function family(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  let h = d ? hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4 : 0;
+  h *= 60;
+  let f;
+  if (l < .12) f = "black"; else if (d < .07 || s < .1) f = l > .85 ? "white" : l < .2 ? "black" : "grey";
+  else if (l > .95) f = "white";
+  else if ((h < 14 || h >= 345)) f = l > .72 ? "pink" : "red";
+  else if (h < 44) f = l < .42 || s < .35 ? "brown" : "orange";
+  else if (h < 68) f = "yellow"; else if (h < 160) f = "green"; else if (h < 195) f = "teal";
+  else if (h < 250) f = "blue"; else if (h < 295) f = "purple"; else f = "pink";
+  return {f, h: (h + 15) % 360, l};
+}
+function prepare(it) {
+  it.colors ||= [];
+  it.ar = Math.min(3, Math.max(.4, (it.w || 1) / (it.h || 1)));
+  it.main = it.colors[0] ? family(it.colors[0][0]) : null;
+  it.fams = new Set(it.colors.filter((c, i) => !i || c[1] >= .22).map(c => family(c[0]).f));
+  it.shape = it.ar > 1.12 ? "wide" : it.ar < .88 ? "tall" : "square";
+  const d = new Date(it.ts);
+  it.year = d.getFullYear();
+  it.group = it.from === "pinterest" ? "pinterest" : it.kind;
+  it.hay = [it.title, it.text, it.name, ...it.tags, ...it.fams, it.shape, it.kind, it.from === "pinterest" ? "pinterest" : "",
+    d.toLocaleDateString(undefined, {month: "long", year: "numeric"})].join(" ").toLowerCase();
+}
+
+/* ---------- tiles ---------- */
+let animate = false;
+const inView = new IntersectionObserver(es => es.forEach(e => play(e.target, e.isIntersecting)), {rootMargin: "200px"});
+const still = it => it.thumb ? `thumbs/${it.id}.webp` : null;
+
+function play(tile, visible) {
+  const it = tile.it, m = tile.firstChild;
+  if (!it.movie && it.kind !== "gif") return;
+  const on = visible && (animate || tile.hot);
+  if (it.movie) {
+    if (m.tagName !== "VIDEO") return;
+    if (visible && !m.src && (on || !it.thumb)) m.src = "media/" + it.file;
+    if (on) m.play().catch(() => {}); else if (m.src) m.pause();
+  } else {
+    const want = on ? "media/" + it.file : still(it);
+    if (m.getAttribute("src") !== want) m.src = want;
+  }
+}
+function media(it) {
+  if (it.kind === "link") return el("span", {class: "note"}, it.title || it.page);
+  if (!it.movie) return el("img", {src: still(it), alt: it.title || "", loading: "lazy", decoding: "async"});
+  const v = el("video", {muted: true, loop: true, playsinline: true, preload: "auto", poster: still(it), tabindex: "-1"});
+  v.muted = true;
+  v.addEventListener("error", () => v.src && v.replaceWith(el("span", {class: "note"}, "This browser can't play this video")));
+  if (LIVE && !it.thumb) v.addEventListener("loadeddata", () => poster(v, it), {once: true});
+  return v;
+}
+/* Saves a still from each video the first time it's shown, so later views load fast. */
+async function poster(v, it) {
+  if (!v.videoWidth || it.thumb) return;
+  const k = Math.min(1, 520 / Math.max(v.videoWidth, v.videoHeight));
+  const c = el("canvas", {width: Math.round(v.videoWidth * k), height: Math.round(v.videoHeight * k)});
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  try {
+    Object.assign(it, await post(`/api/poster?id=${it.id}&w=${v.videoWidth}&h=${v.videoHeight}`, null, blob));
+    prepare(it);
+  } catch {}
+}
+function tile(it, onclick) {
+  const label = {gif: "GIF", video: "Video"}[it.kind] || (it.from === "pinterest" ? "Pinterest" : null);
+  const name = it.title || it.name || [...it.fams].join(" and ") + " " + it.kind;
+  const t = el("button", {class: "tile", type: "button", "aria-label": name, onclick,
+    style: {"--r": it.ar, "--c": it.colors[0]?.[0] || "var(--line)"}}, media(it), label && el("span", {class: "kind"}, label));
+  t.it = it;
+  if (it.kind === "gif" || it.movie) {
+    t.addEventListener("pointerenter", () => { t.hot = true; play(t, true); });
+    t.addEventListener("pointerleave", () => { t.hot = false; play(t, true); });
+    inView.observe(t);
+  }
+  return t;
+}
+
+/* ---------- gallery ---------- */
+const f = {q: "", color: "", type: "", shape: "", year: "", tag: "", sort: "new", seed: 1};
+let selecting = false, picked = new Set(), shown = [], rowSize = null, more;
+
+const kept = () => items.filter(i => i.status === "keep" || !LIVE);
+function matches(it, skipColor) {
+  return (skipColor || !f.color || it.fams.has(f.color)) && (!f.type || it.group === f.type || it.kind === f.type) && (!f.shape || it.shape === f.shape)
+    && (!f.year || it.year === +f.year) && (!f.tag || it.tags.includes(f.tag))
+    && f.q.toLowerCase().split(/\s+/).every(w => it.hay.includes(w));
+}
+const byColor = (a, b) => rank(a) - rank(b);
+const rank = it => !it.main ? 1e6 : FAMILIES.indexOf(it.main.f) * 1e3 + (["white", "grey", "black"].includes(it.main.f) ? 1 - it.main.l : it.main.h);
+const shuffleKey = it => { let h = f.seed; for (const c of it.id) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h ^ h >>> 13) >>> 0; };
+const SORTS = {new: (a, b) => b.ts - a.ts, old: (a, b) => a.ts - b.ts, color: byColor, random: (a, b) => shuffleKey(a) - shuffleKey(b)};
+
+function choice(key, label, options) {
+  return el("select", {"aria-label": label, onchange: e => {
+    f[key] = e.target.value;
+    if (key === "sort" && f.sort === "random") f.seed = Math.random() * 1e9 | 0;
+    results();
+  }}, options.map(([v, t]) => el("option", {value: String(v), selected: String(f[key]) === String(v)}, t)));
+}
+function showGallery() {
+  const all = kept();
+  if (!all.length) {
+    const waiting = items.filter(i => i.status === "new").length;
+    return main.replaceChildren(el("div", {class: "empty"}, el("h2", {}, waiting ? "Nothing kept yet" : "Your gallery is empty"),
+      el("p", {class: "soft"}, waiting ? `${plural(waiting, "item")} waiting. Whatever you keep in Review shows up here.` : "Bring in your Discord channel to get started."),
+      LIVE && el("button", {class: "btn main", onclick: () => go(waiting ? "review" : "import")}, waiting ? "Review them" : "Import a channel")));
+  }
+  const years = [...new Set(all.map(i => i.year))].sort((a, b) => b - a);
+  const tags = {};
+  all.forEach(i => i.tags.forEach(t => tags[t] = (tags[t] || 0) + 1));
+  const size = el("input", {type: "range", min: "36", max: "420", "aria-label": "Picture size", oninput: e => setSize(+e.target.value)});
+  size.value = rowSize ||= parseInt(getComputedStyle(document.documentElement).getPropertyValue("--row"));
+  main.replaceChildren(
+    el("div", {id: "strip", role: "group", "aria-label": "Filter by colour"}),
+    el("div", {class: "bar"},
+      el("input", {type: "search", placeholder: "Search tags, titles, colours, dates", "aria-label": "Search", value: f.q, oninput: e => { f.q = e.target.value; results(); }}),
+      choice("type", "Type", [["", "Every type"], ["image", "Images"], ["gif", "GIFs"], ["video", "Videos"], ["pinterest", "Pinterest"]]),
+      choice("shape", "Shape", [["", "Any shape"], ["square", "Square"], ["tall", "Tall"], ["wide", "Wide"]]),
+      choice("year", "Year", [["", "Any year"], ...years.map(y => [y, y])]),
+      Object.keys(tags).length && choice("tag", "Tag", [["", "Any tag"], ...Object.entries(tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => [t, `${t} (${n})`])]) || null,
+      choice("sort", "Sort", [["new", "Newest first"], ["old", "Oldest first"], ["color", "By colour"], ["random", "Shuffled"]])),
+    el("div", {class: "bar"},
+      el("span", {id: "count", class: "soft", role: "status"}),
+      el("button", {id: "clear", class: "btn", onclick: () => { Object.assign(f, {q: "", color: "", type: "", shape: "", year: "", tag: ""}); showGallery(); }}, "Clear filters"),
+      el("label", {class: "inline push"}, el("input", {type: "checkbox", checked: animate, onchange: e => { animate = e.target.checked; document.querySelectorAll(".tile").forEach(t => { inView.unobserve(t); if (t.it.movie || t.it.kind === "gif") inView.observe(t); }); }}), "Play GIFs and videos"),
+      el("label", {class: "inline"}, "Size", size),
+      LIVE && el("button", {class: "btn", id: "select", "aria-pressed": String(selecting), onclick: () => { selecting = !selecting; picked.clear(); showGallery(); }}, selecting ? "Stop selecting" : "Select")),
+    el("div", {id: "grid", class: "grid"}), el("div", {id: "end"}), el("div", {id: "dock"}));
+  setSize(rowSize);
+  results();
+}
+function setSize(n) {
+  rowSize = n;
+  const g = $("#grid");
+  g.style.setProperty("--row", n + "px");
+  g.classList.toggle("small", n < 90);
+}
+function strip(pool) {
+  const groups = FAMILIES.map(n => [n, pool.filter(i => i.fams.has(n))]).filter(g => g[1].length);
+  const s = $("#strip");
+  s.hidden = !groups.length;
+  s.classList.toggle("picked", !!f.color);
+  s.replaceChildren(...groups.map(([name, list]) => {
+    const hexes = list.map(i => i.colors.find((c, k) => (!k || c[1] >= .22) && family(c[0]).f === name)[0])
+      .sort((a, b) => { const x = family(a), y = family(b); return x.l - y.l; });
+    const take = Math.min(60, hexes.length), stops = Array.from({length: take}, (_, i) => hexes[Math.floor(i * hexes.length / take)]);
+    const bg = stops.map((c, i) => `${c} ${i / take * 100}% ${(i + 1) / take * 100}%`).join(",");
+    return el("button", {type: "button", title: `${name[0].toUpperCase() + name.slice(1)} (${list.length})`, "aria-label": `${name}, ${plural(list.length, "item")}`, "aria-pressed": String(f.color === name),
+      style: {"flex-grow": Math.sqrt(list.length), "flex-basis": "0", background: `linear-gradient(90deg,${bg})`},
+      onclick: () => { f.color = f.color === name ? "" : name; results(); $(`#strip [aria-label^="${name},"]`)?.focus(); }});
+  }));
+}
+function results() {
+  const pool = kept().filter(i => matches(i, true));
+  strip(pool);
+  shown = pool.filter(i => matches(i)).sort(SORTS[f.sort]);
+  const total = kept().length;
+  $("#count").textContent = shown.length === total ? plural(total, "item") : `${shown.length.toLocaleString()} of ${plural(total, "item")}`;
+  $("#clear").hidden = !(f.q || f.color || f.type || f.shape || f.year || f.tag);
+  const g = $("#grid");
+  let n = 0;
+  g.replaceChildren();
+  const add = () => {
+    g.append(...shown.slice(n, n + 240).map((it, k) => {
+      const i = n + k;
+      const t = tile(it, () => { if (!selecting) return view(shown, i); picked.has(it.id) ? picked.delete(it.id) : picked.add(it.id); t.setAttribute("aria-pressed", String(picked.has(it.id))); dock(); });
+      if (selecting) t.setAttribute("aria-pressed", String(picked.has(it.id)));
+      return t;
+    }));
+    n += 240;
+  };
+  add();
+  if (!shown.length) g.append(el("p", {class: "soft"}, "Nothing matches. Try fewer words, or clear the filters."));
+  more?.disconnect();
+  more = new IntersectionObserver(e => {
+    if (!e[0].isIntersecting || n >= shown.length) return;
+    add(); more.unobserve($("#end")); more.observe($("#end"));
+  }, {rootMargin: "1200px"});
+  more.observe($("#end"));
+  dock();
+}
+function dock() {
+  const d = $("#dock");
+  d.className = selecting ? "dock" : "";
+  if (!selecting) return d.replaceChildren();
+  const tagBox = el("input", {type: "text", placeholder: "Tag, like pfp or grunge", "aria-label": "Tag to add"});
+  const ids = () => items.filter(i => picked.has(i.id));
+  d.replaceChildren(el("strong", {}, `${picked.size} selected`),
+    el("button", {class: "btn", onclick: () => { shown.forEach(i => picked.add(i.id)); document.querySelectorAll("#grid .tile").forEach(t => t.setAttribute("aria-pressed", "true")); dock(); }}, `Select all ${shown.length.toLocaleString()}`),
+    el("form", {class: "bar", style: {margin: "0"}, onsubmit: async e => {
+      e.preventDefault();
+      const t = tagBox.value.trim().toLowerCase();
+      if (t && picked.size) { await change(ids(), i => ({tags: [...new Set([...i.tags, t])]})); picked.clear(); showGallery(); }
+    }}, tagBox, el("button", {class: "btn main", disabled: !picked.size}, "Add tag")),
+    el("button", {class: "btn bad", disabled: !picked.size, onclick: async () => { await change(ids(), () => ({status: "out"})); picked.clear(); showGallery(); nav(); }}, "Leave out"));
+}
+async function change(list, fn) {
+  const changes = {};
+  list.forEach(i => changes[i.id] = fn(i));
+  try { await post("/api/update", {changes}); } catch (e) { alertBar(e.message); throw e; }
+  list.forEach(i => { Object.assign(i, changes[i.id]); prepare(i); });
+}
+function alertBar(text) { main.prepend(el("p", {class: "msg bad", role: "alert"}, text)); scrollTo(0, 0); }
+
+/* ---------- viewer ---------- */
+const box = $("#box");
+function view(list, i) {
+  const it = list[i], step = d => list[i + d] && view(list, i + d);
+  const big = it.kind === "link" ? el("p", {}, it.title || "No preview for this link")
+    : it.movie ? el("video", {src: "media/" + it.file, controls: true, autoplay: true, loop: true, playsinline: true})
+    : el("img", {src: "media/" + it.file, alt: it.title || ""});
+  if (it.movie && it.kind === "gif") big.muted = true;
+  const tagBox = el("input", {type: "text", placeholder: "Add a tag", "aria-label": "Add a tag", style: {width: "100%"}});
+  const from = web(it.page), msg = web(it.msg);
+  const replace = async t => { await change([it], () => ({tags: t})); view(list, i); };
+  box.replaceChildren(
+    el("div", {class: "stage"}, big,
+      list[i - 1] && el("button", {class: "arrow prev", "aria-label": "Previous", onclick: () => step(-1)}, "‹"),
+      list[i + 1] && el("button", {class: "arrow next", "aria-label": "Next", onclick: () => step(1)}, "›")),
+    el("div", {class: "side"},
+      el("button", {class: "btn", onclick: () => box.close()}, "Close"),
+      (it.title || it.name) && el("h3", {style: {"overflow-wrap": "anywhere"}}, it.title || it.name),
+      it.text && el("p", {}, it.text),
+      el("p", {class: "soft"}, "Saved " + new Date(it.ts).toLocaleDateString(undefined, {day: "numeric", month: "long", year: "numeric"})),
+      el("div", {class: "sw", "aria-hidden": "true"}, it.colors.map(c => el("i", {style: {background: c[0]}}))),
+      it.tags.length && el("div", {class: "tags"}, it.tags.map(t => LIVE
+        ? el("button", {title: "Remove tag", "aria-label": `Remove tag ${t}`, onclick: () => replace(it.tags.filter(x => x !== t))}, t + " ×")
+        : el("button", {onclick: () => { box.close(); f.tag = t; showGallery(); }}, t))) || null,
+      LIVE && el("form", {style: {width: "100%"}, onsubmit: async e => { e.preventDefault(); if (tagBox.value.trim()) { await replace([...new Set([...it.tags, tagBox.value.trim().toLowerCase()])]); box.querySelector("input").focus(); } }}, tagBox),
+      from && el("a", {class: "btn", href: from, target: "_blank", rel: "noopener"}, it.from === "pinterest" ? "Open on Pinterest" : "Open original page"),
+      msg && LIVE && el("a", {class: "btn", href: msg, target: "_blank", rel: "noopener"}, "Open in Discord"),
+      it.file && el("a", {class: "btn", href: "media/" + it.file, download: it.name || it.file}, "Download"),
+      LIVE && it.status === "keep" && el("button", {class: "btn bad", onclick: async () => { await change([it], () => ({status: "out"})); box.close(); nav(); }}, "Leave out")));
+  box.onkeydown = e => { if (/INPUT|VIDEO/.test(e.target.tagName)) return; if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); };
+  if (!box.open) box.showModal();
+}
+box.addEventListener("close", () => { box.replaceChildren(); if (tab === "gallery" && !selecting && LIVE) { const y = scrollY; nav(); if (shown.some(i => i.status !== "keep")) { showGallery(); scrollTo(0, y); } } });
+
+/* ---------- review ---------- */
+let pass = "all", marks = new Set(), undo = null, lastClick = -1;
+const PAGE_SIZE = 60;
+function showReview() {
+  const waiting = items.filter(i => i.status === "new").sort((a, b) => a.ts - b.ts);
+  const shots = waiting.filter(i => i.shot), outs = items.filter(i => i.status === "out").sort((a, b) => b.ts - a.ts);
+  if (pass === "shots" && !shots.length) pass = "all";
+  if (pass === "out" && !outs.length) pass = "all";
+  const restoring = pass === "out", pool = {all: waiting, shots, out: outs}[pass], page = pool.slice(0, PAGE_SIZE);
+  marks = new Set([...marks].filter(id => page.some(i => i.id === id)));
+  lastClick = -1;
+  const swap = p => () => { pass = p; marks.clear(); showReview(); };
+  const save = async (fn) => {
+    undo = page.map(i => [i, i.status]);
+    await change(page.filter(i => fn(i)), i => ({status: fn(i)}));
+    marks.clear(); nav(); showReview(); scrollTo(0, 0);
+  };
+  const go1 = el("button", {class: "btn main", id: "commit"});
+  const paint = () => {
+    const n = marks.size, k = page.length - n;
+    go1.textContent = restoring ? `Put ${plural(n, "item")} back in the gallery` : n ? k ? `Keep ${k}, leave out ${n}` : `Leave out all ${n}` : `Keep all ${k}`;
+    go1.disabled = restoring && !n;
+  };
+  go1.onclick = () => save(i => restoring ? marks.has(i.id) && "keep" : marks.has(i.id) ? "out" : "keep");
+  const tiles = [];
+  const set = (i, on) => { on ? marks.add(page[i].id) : marks.delete(page[i].id); tiles[i].setAttribute("aria-pressed", String(on)); };
+  const cells = page.map((it, i) => {
+    const t = tile(it, e => {
+      const on = !marks.has(it.id);
+      if (e.shiftKey && lastClick >= 0) for (let j = Math.min(i, lastClick); j <= Math.max(i, lastClick); j++) set(j, on);
+      else set(i, on);
+      lastClick = i; paint();
+    });
+    t.append(el("span", {class: "state"}, restoring ? "Put back" : "Leave out"));
+    t.setAttribute("aria-pressed", String(marks.has(it.id)));
+    tiles.push(t);
+    return el("div", {class: "cell", style: {"--r": it.ar}}, t, el("button", {class: "zoom", "aria-label": "View larger", onclick: () => view(page, i)}, "⤢"));
+  });
+  const tabs = el("div", {class: "bar"},
+    el("button", {class: "btn", "aria-pressed": String(pass === "all"), onclick: swap("all")}, `To review (${waiting.length})`),
+    shots.length && el("button", {class: "btn", "aria-pressed": String(pass === "shots"), onclick: swap("shots")}, `Possible screenshots (${shots.length})`) || null,
+    outs.length && el("button", {class: "btn", "aria-pressed": String(restoring), onclick: swap("out")}, `Left out (${outs.length})`) || null);
+  const undoBtn = undo && el("button", {class: "btn", onclick: async () => {
+    const u = undo; undo = null;
+    await change(u.map(x => x[0]), i => ({status: u.find(x => x[0] === i)[1]}));
+    nav(); showReview();
+  }}, "Undo last page");
+  if (!page.length) return main.replaceChildren(tabs, el("div", {class: "empty"}, el("h2", {}, items.length ? "Everything is reviewed" : "Nothing to review yet"),
+    el("p", {class: "soft"}, items.length ? "New saves land here the next time you import." : "Import your Discord channel and its media will wait here first."),
+    el("div", {class: "row"}, el("button", {class: "btn main", onclick: () => go(items.length ? "gallery" : "import")}, items.length ? "See the gallery" : "Import a channel"), undoBtn)));
+  const g = el("div", {class: "grid"}, cells);
+  main.replaceChildren(tabs,
+    el("p", {class: "soft"}, restoring ? "Click anything you want back in the gallery." : pass === "shots"
+      ? "These have a screenshot file name or look like a document or app window. It's only a guess, so check them."
+      : "Click whatever you don't want. Shift-click marks a whole run. Everything else on the page is kept."),
+    el("div", {class: "review"}, g),
+    el("div", {class: "dock"}, go1,
+      !restoring && el("button", {class: "btn", onclick: () => { const on = marks.size < page.length; page.forEach((_, i) => set(i, on)); paint(); }}, "Mark or unmark all"),
+      undoBtn,
+      restoring && el("button", {class: "btn bad push", onclick: async e => {
+        const b = e.target;
+        if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `Click again to delete ${plural(outs.length, "file")} for good`; return; }
+        await post("/api/delete-out"); undo = null; pass = "all"; await load(); nav(); showReview();
+      }}, "Delete left-out files from this computer")));
+  paint();
+}
+
+/* ---------- import ---------- */
+let poll;
+function showImport() {
+  const token = el("input", {type: "password", placeholder: meta.hasToken ? "Token saved. Paste a new one to replace it" : "Bot token", "aria-label": "Bot token", autocomplete: "off"});
+  const chan = el("input", {type: "text", placeholder: "https://discord.com/channels/…", "aria-label": "Channel link", value: meta.channel || ""});
+  const botOut = el("div", {role: "status"}), jobOut = el("div", {role: "status"}), upOut = el("div", {role: "status"});
+  const bad = (where, e) => where.replaceChildren(el("p", {class: "msg bad"}, e.message));
+  const link = (u, t) => el("a", {href: u, target: "_blank", rel: "noopener"}, t);
+  const check = async () => {
+    botOut.replaceChildren(el("p", {class: "msg"}, "Checking with Discord…"));
+    try {
+      const b = await post("/api/check", {token: token.value});
+      token.value = ""; meta.hasToken = true;
+      botOut.replaceChildren(b.intent
+        ? el("p", {class: "msg"}, `Connected to ${b.name}. `, link(b.invite, "Invite it to your server"), " if you haven't yet.")
+        : el("p", {class: "msg bad"}, `${b.name} works, but Message Content Intent is off. `, link(b.settings, "Open its Bot page"), ", turn it on, save, and check again."));
+    } catch (e) { bad(botOut, e); }
+  };
+  const watch = async () => {
+    clearTimeout(poll);
+    const j = await (await fetch("/api/job")).json().catch(() => ({}));
+    if (tab !== "import") return;
+    if (j.messages == null) return jobOut.replaceChildren();
+    const extra = [j.duplicate && plural(j.duplicate, "exact duplicate") + " skipped", j.unsupported && plural(j.unsupported, "file") + " that isn't an image or video", j.failed && `${j.failed} couldn't be downloaded`].filter(Boolean).join(", ");
+    jobOut.replaceChildren(...[el("p", {class: "msg"}, `${j.running ? "Importing" : "Finished"}${j.channel ? " #" + j.channel : ""}: read ${plural(j.messages, "message")}, added ${plural(j.added, "item")}.`, extra ? ` ${extra[0].toUpperCase() + extra.slice(1)}.` : ""),
+      j.error && el("p", {class: "msg bad", role: "alert"}, j.error),
+      !j.running && j.problems?.length && el("details", {class: "msg"}, el("summary", {}, "See what couldn't be downloaded"), el("ul", {}, j.problems.map(p => el("li", {}, link(p.msg, "Message"), ": " + p.why))), el("p", {}, "Import again to retry these.")),
+      j.running ? el("button", {class: "btn", onclick: () => post("/api/stop")}, "Stop") : el("button", {class: "btn main", onclick: () => go("review")}, "Review what came in")].filter(Boolean));
+    if (j.running) poll = setTimeout(watch, 1000); else { await load(); nav(); }
+  };
+  const upload = async files => {
+    const n = {added: 0, duplicate: 0, unsupported: 0};
+    for (const [i, file] of [...files].entries()) {
+      upOut.replaceChildren(el("p", {class: "msg"}, `Adding ${i + 1} of ${files.length}`));
+      try { n[(await post(`/api/upload?name=${encodeURIComponent(file.name)}&ts=${file.lastModified}`, null, file)).result]++; } catch (e) { return bad(upOut, e); }
+    }
+    await load(); nav();
+    upOut.replaceChildren(el("p", {class: "msg"}, `Added ${plural(n.added, "item")}${n.duplicate ? `, skipped ${plural(n.duplicate, "duplicate")}` : ""}${n.unsupported ? `, skipped ${plural(n.unsupported, "unsupported file")}` : ""}.`));
+  };
+  const picker = el("input", {type: "file", multiple: true, hidden: true, accept: "image/*,video/*", onchange: e => upload(e.target.files)});
+  main.replaceChildren(el("h2", {}, "Import your Discord channel"),
+    el("p", {class: "soft"}, "A small private bot reads the channel and saves the original files to this computer. It can't post, edit or delete anything."),
+    el("ol", {class: "steps"},
+      el("li", {}, el("h3", {}, "Make the bot"),
+        el("p", {}, "Open the ", link("https://discord.com/developers/applications", "Discord Developer Portal"), " and create a new application with any name. On its Bot page, turn on Message Content Intent and save. Then choose Reset Token and copy the token."),
+        el("div", {class: "row"}, token, el("button", {class: "btn", onclick: check}, "Check bot")),
+        el("p", {class: "soft"}, "The token is like a password for the bot. It's saved only on this computer. ", meta.hasToken && el("button", {class: "btn", onclick: async () => { await post("/api/forget-token"); meta.hasToken = false; showImport(); }}, "Forget saved token")),
+        botOut),
+      el("li", {}, el("h3", {}, "Invite it to your server"),
+        el("p", {}, "Use the invite link that appears after the check. If the channel is private, also add the bot under Edit Channel, then Permissions.")),
+      el("li", {}, el("h3", {}, "Choose the channel"),
+        el("p", {}, "In Discord, right-click the channel and choose Copy Link."),
+        el("div", {class: "row"}, chan, el("button", {class: "btn main", onclick: async () => {
+          try { if (token.value) await check(); await post("/api/import", {channel: chan.value}); meta.channel = chan.value; watch(); } catch (e) { bad(jobOut, e); }
+        }}, "Import")),
+        el("p", {class: "soft"}, "Run this again whenever you like. It only fetches what's new."),
+        jobOut)),
+    el("h2", {style: {"margin-top": "32px"}}, "Or add files from this computer"),
+    el("div", {class: "drop", ondragover: e => { e.preventDefault(); e.currentTarget.classList.add("over"); }, ondragleave: e => e.currentTarget.classList.remove("over"),
+      ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("over"); upload(e.dataTransfer.files); }},
+      el("p", {}, "Drop images, GIFs or videos here. They go to Review first too."), picker,
+      el("button", {class: "btn", onclick: () => picker.click()}, "Choose files"), upOut));
+  watch();
+}
+
+/* ---------- publish ---------- */
+function showPublish() {
+  const n = kept().length, out = el("div", {role: "status"});
+  const title = el("input", {type: "text", value: meta.title || "", placeholder: "Gallery name", "aria-label": "Gallery name"});
+  const cap = el("input", {type: "checkbox"}), big = el("input", {type: "checkbox", checked: true});
+  main.replaceChildren(el("h2", {}, "Publish your gallery"),
+    el("p", {}, `This makes a ready-to-upload website from the ${plural(n, "item")} you kept. Items you left out or haven't reviewed are never copied into it.`),
+    el("div", {class: "row", style: {"max-width": "560px"}}, title),
+    el("p", {}, el("label", {class: "inline"}, cap, "Include file names and the text of your Discord messages")),
+    el("p", {}, el("label", {class: "inline"}, big, "Skip files over 25 MB (Cloudflare Pages doesn't accept them)")),
+    el("button", {class: "btn main", disabled: !n, onclick: async e => {
+      e.target.disabled = true; out.replaceChildren(el("p", {class: "msg"}, "Building…"));
+      try {
+        const r = await post("/api/publish", {title: title.value, captions: cap.checked, skipBig: big.checked});
+        meta.title = title.value;
+        out.replaceChildren(el("div", {class: "msg"}, el("p", {}, `Built with ${plural(r.count, "item")}, ${(r.bytes / 1e6).toFixed(0)} MB in ${plural(r.files, "file")}.${r.big ? ` ${plural(r.big, "large file")} skipped.` : ""}`),
+          el("p", {}, "It's in ", el("code", {}, r.path), ". Open index.html in there to preview it, then upload the whole folder to a web host."),
+          el("p", {}, r.files <= 1000 ? "On Cloudflare Pages you can drag the folder straight into the dashboard." : "Cloudflare Pages only takes 1,000 files by drag and drop, so install Node.js and run this in the folder that holds gallery.py: ", r.files > 1000 && el("code", {}, "npx wrangler pages deploy site")),
+          r.files > 20000 && el("p", {}, "This is over Cloudflare's free limit of 20,000 files, so you'd need another host or a smaller gallery."),
+          el("p", {}, "Anyone with the address will be able to see it.")));
+      } catch (x) { out.replaceChildren(el("p", {class: "msg bad"}, x.message)); }
+      e.target.disabled = false;
+    }}, "Build website"), out);
+}
+
+/* ---------- shell ---------- */
+const VIEWS = {gallery: showGallery, review: showReview, import: showImport, publish: showPublish};
+function nav() {
+  if (!LIVE) return;
+  const w = items.filter(i => i.status === "new").length;
+  $("#nav").replaceChildren(...[["gallery", "Gallery"], ["review", w ? `Review (${w.toLocaleString()})` : "Review"], ["import", "Import"], ["publish", "Publish"]]
+    .map(([k, t]) => el("button", {"aria-current": tab === k ? "page" : null, onclick: () => go(k)}, t)));
+}
+function go(t) { tab = t; selecting = false; picked.clear(); more?.disconnect(); nav(); VIEWS[t](); scrollTo(0, 0); }
+async function load() {
+  if (LIVE) { const d = await (await fetch("/api/items")).json(); items = d.items; meta = d; }
+  else { items = window.SITE.items; $("#title").textContent = window.SITE.title; $("#nav").remove(); }
+  items.forEach(prepare);
+}
+load().then(() => go(!LIVE || items.some(i => i.status === "keep") ? "gallery" : items.length ? "review" : "import"));
+</script>
+</body>
+</html>

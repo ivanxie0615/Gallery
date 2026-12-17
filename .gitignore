@@ -1,0 +1,13 @@
+# PRIVATE: holds the Discord bot token and every imported file, including rejected school screenshots
+gallery-library/
+# Generated website with all the media. Too big for git; media goes to file storage instead
+site/
+# Secrets
+.env*
+!.env.example
+# Junk
+__pycache__/
+node_modules/
+.vercel/
+.next/
+.DS_Store
