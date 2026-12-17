@@ -11,11 +11,12 @@
 - Done: `gallery.py` (Python server, standard library plus Pillow) and `app.html` (its whole interface). It imports, reviews, tags, browses, and exports a static site.
 - The owner is happy with the import and review part. Keep it working.
 - Tested only against a fake Discord (`tests/`). Not yet confirmed on real Discord or Pinterest.
-- Not started: GitHub repo, Vercel hosting, the new website design.
+- Code is in the private repo github.com/ivanxie0615/Gallery (branch `main`). Folder renamed from inspo-gallery to Gallery; nothing depended on the old name.
+- Not started: Vercel hosting, the new website design.
 
 ## Next steps
 1. Help the owner import the real channel and review it. Fix whatever real data breaks.
-2. Create a **private** GitHub repo and push the code. Check `git status` before the first commit: nothing from `gallery-library/` may be staged.
+2. Done: private GitHub repo. Before every commit, check `git status`: nothing from `gallery-library/` may be staged.
 3. Measure the kept media, then choose where to host it (see below).
 4. Design the public website. The owner wants a DIFFERENT look from `app.html` and will bring inspiration. Ask for it before designing. Build it separately so the review tool is unaffected.
 5. Deploy on Vercel.
