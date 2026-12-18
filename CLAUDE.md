@@ -13,7 +13,8 @@
 - Tested only against a fake Discord (`tests/`). Not yet confirmed on real Discord or Pinterest.
 - Code is in the private repo github.com/ivanxie0615/Gallery (branch `main`). Folder renamed from inspo-gallery to Gallery; nothing depended on the old name.
 - Done: real channel imported and reviewed (numbers under Hosting the media).
-- Website design: built from the owner's inspiration video (bento tile grid in a dark window, page colors taken from the pictures, tiles collapse into strips between pages, curtain wipe into a full-picture view). Pages group kept items by main color, 5 per page. Source in `website/` (index.html, style.css, app.js); `build_website.py` writes the generated `website/data.js`, `website/grid/`, `website/media/` (all gitignored). Preview: `python3 -m http.server 8790 --bind 127.0.0.1 --directory website`.
+- Website design (second round, owner's feedback applied): image-only tiles in a dark window that takes the same share of any screen (about 70%), Previous/Next under it, a stack of white lines on the left (one per color; click, scroll wheel, up/down keys or vertical swipe change color; sideways wheel, left/right keys or horizontal swipe change page). No top bar, search, sort or text. Tiles are laid out per page from each picture's shape (columns on wide screens, rows on phones) so pictures show almost whole. Clicking a picture pops it out over a dark shade with a download button for the original. Cursor glow on the background, glow and lift on the hovered picture. Lines double as the loading bar. Source in `website/`; `build_website.py` writes the gitignored `website/data.js`, `website/grid/` (900px pictures, about 29 MB) and `website/media/`. Preview: `python3 -m http.server 8790 --bind 127.0.0.1 --directory website`.
+- For Vercel: give `grid/` long cache headers (vercel.json), or each visit revalidates every picture.
 - Not started: Vercel hosting.
 
 ## Next steps

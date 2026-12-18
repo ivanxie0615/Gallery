@@ -1,277 +1,435 @@
 "use strict";
-// The public gallery: pages of five pictures that share a color, with tile-wipe animations.
+// The public gallery. Pages of pictures grouped by color, laid out so each picture shows (almost) whole.
 const DATA = window.GALLERY || { media: "media/", groups: [], items: [] };
-const PER_PAGE = 5;
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const GAP = 7;
+const $ = s => document.querySelector(s);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const fine = matchMedia("(hover: hover) and (pointer: fine)");
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const MONTH = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 const DAY = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric" });
-const FULLMONTH = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
-const groupOf = Object.fromEntries(DATA.groups.map(g => [g.key, g]));
-
-const ui = {
-  board: $(".board"), detail: $(".detail"), curtain: $(".curtain"), backdrop: $(".backdrop"),
-  search: $(".search input"), sort: $(".sort select"), swatches: $(".swatches"),
-  tiles: $$(".board > .tile"), slots: $$(".board .ph"),
-  prev: $(".prev"), next: $(".next"), open: $(".open"),
-};
-const state = { pages: [], page: 0, open: null, busy: false, queued: null };
-
-// ------------------------------------------------------------ pages
-function buildPages() {
-  const words = ui.search.value.toLowerCase().split(/[\s,]+/).filter(Boolean);
-  const hits = DATA.items.filter(it => words.every(w => it.words.some(x => x.startsWith(w))));
-  const sort = ui.sort.value, pages = [];
-  const chunk = (list, make) => {
-    const n = Math.ceil(list.length / PER_PAGE), size = Math.ceil(list.length / n);
-    for (let i = 0; i < n; i++) pages.push(make(list.slice(i * size, (i + 1) * size), i, n));
-  };
-  if (sort === "color") {
-    const byGroup = new Map();
-    for (const it of hits) (byGroup.get(it.g) || byGroup.set(it.g, []).get(it.g)).push(it);
-    for (const g of DATA.groups) {
-      const list = (byGroup.get(g.key) || []).sort((a, b) => a.lit - b.lit || a.hue - b.hue);
-      if (list.length) chunk(list, (items, i, n) => ({ items, group: g, part: i + 1, parts: n, total: list.length }));
-    }
-  } else {
-    const list = [...hits].sort((a, b) => sort === "new" ? b.ts - a.ts : a.ts - b.ts);
-    if (list.length) chunk(list, (items, i, n) => ({ items, part: i + 1, parts: n, total: list.length }));
-  }
-  state.pages = pages;
-  renderSwatches();
-}
-
-// average of the pictures' main colors -> the page's theme
-function theme(items) {
-  if (!items.length) return { h: 25, s: .12, l: .4 };
-  let x = 0, y = 0, s = 0, l = 0;
-  for (const it of items) {
-    const a = it.hue * Math.PI / 180, wgt = .05 + it.sat;
-    x += Math.cos(a) * wgt; y += Math.sin(a) * wgt; s += it.sat; l += it.lit;
-  }
-  return { h: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360, s: s / items.length, l: l / items.length };
-}
-function applyTheme({ h, s }) {
-  const k = Math.min(Math.max(s, .06), .78), hsl = (sat, lit) => `hsl(${h.toFixed(0)} ${(sat * 100).toFixed(0)}% ${lit}%)`;
-  const css = document.documentElement.style;
-  css.setProperty("--deep", hsl(k * .45, 7));
-  css.setProperty("--tile", hsl(k * .5, 15));
-  css.setProperty("--tile2", hsl(k * .62, 27));
-  css.setProperty("--bright", hsl(Math.min(k * .8, .62), 50));
-  css.setProperty("--glow", hsl(k * .7, 24));
-  css.setProperty("--on-bright", hsl(k * .5, 9));
-}
-
-// ------------------------------------------------------------ rendering
 const thumb = it => `grid/${it.id}.webp`;
 const original = it => DATA.media + it.id + it.ext;
 const say = it => `${it.kind === "image" ? "Picture" : it.kind === "gif" ? "GIF" : "Video"} saved ${DAY.format(it.ts)}`;
+
+const ui = {
+  win: $(".window"), lines: $(".lines"), pct: $(".loader-pct"), prev: $(".prev"), next: $(".next"),
+  backdrop: $(".backdrop"), glow: $(".glowfield"), box: $(".lightbox"), shade: $(".shade"),
+  fig: $(".lb-fig"), media: $(".lb-media"), dl: $(".lb-dl"),
+};
+const state = { size: null, pages: [], starts: [], page: 0, busy: false, queued: null, open: null, ready: false };
+
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) k in e && k !== "style" ? (e[k] = v) : e.setAttribute(k, v);
   e.append(...kids.filter(k => k != null));
   return e;
 }
-function chips(list, colors) {
-  list.replaceChildren(...colors.map(c => el("li", { style: `background:${c}`, title: c })));
+
+// ------------------------------------------------------------ sizes
+// The window takes the same share of every screen, leaving wide margins like the video.
+function measure() {
+  const vw = innerWidth, vh = innerHeight, phone = vw < 700 && vh > vw;
+  const sideX = phone ? Math.max(40, vw * .11) : vw * .15;
+  const W = Math.round(vw - 2 * sideX);
+  const H = Math.round(phone ? vh * .72 : vh * .68);
+  return { vw, vh, W, H, phone, cols: W >= H };
 }
-function range(items) {
-  const ts = items.map(i => i.ts), a = MONTH.format(Math.min(...ts)), b = MONTH.format(Math.max(...ts));
-  return a === b ? a : `${a} – ${b}`;
+function applySize() {
+  const s = state.size = measure();
+  Object.assign(ui.win.style, { width: s.W + "px", height: s.H + "px" });
+  $(".pager").style.width = s.W + "px";
+  const margin = (s.vw - s.W) / 2;
+  document.documentElement.style.setProperty("--lines-x", Math.max(10, Math.round(margin / 2 - 13)) + "px");
 }
 
-function render(page) {
-  const items = page ? page.items : [];
-  ui.slots.forEach((slot, i) => {
-    const it = items[i];
-    slot.disabled = !it;
-    slot.replaceChildren();
-    if (!it) { slot.removeAttribute("aria-label"); return; }
-    slot.setAttribute("aria-label", "Open: " + say(it));
-    slot.append(el("img", { src: thumb(it), alt: "", decoding: "async" }),
-      it.kind !== "image" ? el("span", { className: "badge" }, it.kind === "gif" ? "GIF" : "VIDEO") : null);
-  });
-  const name = page ? (page.group ? page.group.name : FULLMONTH.format(page.items[0].ts)) : "Nothing here";
-  $(".hero .script").textContent = page ? (page.group ? "Collection" : "Archive") : "";
-  $(".hero .title").textContent = name;
-  $(".hero .sub").textContent = page ? `Page ${state.page + 1} of ${state.pages.length}` + (page.parts > 1 && page.group ? ` · part ${page.part} of ${page.parts}` : "") : "";
+// ------------------------------------------------------------ layout
+// Pictures are stacked into strips (columns on wide screens, rows on phones). A strip of n pictures
+// is as thick as their shapes allow, so they show whole; strips are added until the window is full,
+// choosing counts that make the last strip land on the edge. Any small mismatch is trimmed evenly.
+function paginate() {
+  const s = state.size, cols = s.cols;
+  const L = (cols ? s.H : s.W) - 2 * GAP;          // length of a strip
+  const T = (cols ? s.W : s.H) - 2 * GAP;          // room for all strips side by side
+  const k = Math.max(2, Math.min(6, Math.round(T / L * (cols ? 2.5 : 1.9))));
+  const most = cols ? 4 : 3;   // pictures per strip
+  const ideal = (T - (k - 1) * GAP) / k;
+  const b = it => cols ? 1 / it.a : it.a;
+  const thick = list => (L - (list.length - 1) * GAP) / list.reduce((n, it) => n + b(it), 0);
+  const ratio = strips => (T - (strips.length - 1) * GAP) / strips.reduce((n, x) => n + x.t, 0);
+  const pages = [], starts = [];
 
-  const kinds = ["image", "gif", "video"].map(k => [k, items.filter(i => i.kind === k).length]).filter(([, n]) => n);
-  if (page && page.group) {
-    $(".text h3").textContent = `${page.total} saved in ${name.toLowerCase()}.`;
-    $(".text p").textContent = `Pictures whose strongest color is ${name.toLowerCase()}, lightest first. The colors of this page come from the pictures on it.`;
-  } else if (page) {
-    $(".text h3").textContent = `${page.total} saved, ${ui.sort.value === "new" ? "newest" : "oldest"} first.`;
-    $(".text p").textContent = "Everything in the order it was saved. The colors of this page come from the pictures on it.";
-  } else {
-    $(".text h3").textContent = `Nothing matches “${ui.search.value.trim()}”.`;
-    $(".text p").textContent = "Try a color like pink or blue, a year, or gif or video.";
+  // Tries the ways the next pictures could be split into strips and keeps the one that fills the
+  // window most exactly (least trimming), with strips close to the ideal thickness.
+  function bestPage(list, i) {
+    let best = null;
+    const seq = [];
+    const visit = (j, used, sumT) => {
+      if (seq.length && (used >= T * .7 || j >= list.length)) {
+        const r = (T - (seq.length - 1) * GAP) / sumT;
+        const shape = seq.reduce((n, x) => n + Math.abs(Math.log(x.t / ideal)), 0) / seq.length;
+        const left = list.length - j;
+        const score = 4 * Math.abs(Math.log(Math.min(r, 1.12) === r ? r : r * 1.5)) + shape + (left > 0 && left < 3 ? .6 : 0);
+        if (!best || score < best.score) best = { score, strips: [...seq] };
+      }
+      if (j >= list.length || used >= T * 1.15 || seq.length >= 7) return;
+      for (let n = 1; n <= most && j + n <= list.length; n++) {
+        const items = list.slice(j, j + n), t = thick(items);
+        seq.push({ items, n, t });
+        visit(j + n, used + t + (seq.length > 1 ? GAP : 0), sumT + t);
+        seq.pop();
+      }
+    };
+    visit(i, 0, 0);
+    return best.strips;
   }
-  chips($(".c1 .chips"), items.map(i => i.colors[0]).slice(0, 5));
-  $(".c2 p").textContent = page ? range(items) : "";
-  $(".c3 p").textContent = kinds.map(([k, n]) => `${n} ${k === "image" ? (n > 1 ? "pictures" : "picture") : k === "gif" ? (n > 1 ? "GIFs" : "GIF") : (n > 1 ? "videos" : "video")}`).join(" · ");
-  ui.open.disabled = !items.length;
+
+  const byGroup = new Map();
+  for (const it of DATA.items) (byGroup.get(it.g) || byGroup.set(it.g, []).get(it.g)).push(it);
+  for (const g of DATA.groups) {
+    const list = (byGroup.get(g.key) || []).sort((x, y) => x.lit - y.lit || x.hue - y.hue);
+    if (!list.length) continue;
+    starts.push(pages.length);
+    let i = 0;
+    while (i < list.length) {
+      const strips = bestPage(list, i);
+      i += strips.reduce((n, x) => n + x.n, 0);
+      pages.push(place(strips, g, { cols, L, T, b, ratio }));
+    }
+  }
+  state.pages = pages; state.starts = starts;
+}
+
+function place(strips, group, { cols, L, T, b, ratio }) {
+  let r = ratio(strips), offset = 0;
+  if (r > 1.12) {   // too few pictures to fill the window (end of a color): keep their shapes and center them
+    r = 1;
+    offset = (T - strips.reduce((n, x) => n + x.t, 0) - (strips.length - 1) * GAP) / 2;
+  }
+  const tiles = [];
+  let across = GAP + offset;
+  strips.forEach((strip, si) => {
+    const t = strip.t * r;
+    let along = GAP;
+    for (const it of strip.items) {
+      const len = strip.t * b(it);
+      const [x, y, w, h] = cols ? [across, along, t, len] : [along, across, len, t];
+      const shown = w / h, crop = 1 - Math.min(shown / it.a, it.a / shown);
+      tiles.push({ it, x, y, w, h, order: si, fit: crop > .2 ? "contain" : "cover" });
+      along += len + GAP;
+    }
+    across += t + GAP;
+  });
+  return { group, tiles, items: tiles.map(t => t.it) };
+}
+
+// ------------------------------------------------------------ pictures
+// Decoded pictures are kept for nearby pages so a page change never waits on decoding.
+const pool = new Map();
+function picture(it) {
+  let p = pool.get(it.id);
+  if (p) pool.delete(it.id);
+  else {
+    const img = new Image();
+    img.alt = ""; img.draggable = false; img.decoding = "async"; img.src = thumb(it);
+    p = img.decode().then(() => img, () => img);
+  }
+  pool.set(it.id, p);
+  while (pool.size > 140) pool.delete(pool.keys().next().value);
+  return p;
+}
+const warmPage = page => page && Promise.all(page.items.map(picture));
+function warmAround(i) {
+  const g = groupIndex(i);
+  [i + 1, i - 1, state.starts[g + 1], state.starts[g - 1]].forEach(j => warmPage(state.pages[j]));
+}
+// downloads (without decoding) every picture into the browser cache, nearest pages first
+function fetchAll(from) {
+  const order = state.pages.map((p, i) => [Math.abs(i - from), p]).sort((a, b) => a[0] - b[0]).flatMap(([, p]) => p.items);
+  let next = 0;
+  const worker = () => {
+    if (next >= order.length) return;
+    const img = new Image(), it = order[next++];
+    img.onload = img.onerror = () => setTimeout(worker, 0);
+    img.src = thumb(it);
+  };
+  for (let n = 0; n < 4; n++) worker();
+}
+
+// ------------------------------------------------------------ drawing a page
+function buildTiles(page, imgs) {
+  return page.tiles.map((t, i) => {
+    const img = imgs[i];
+    img.className = t.fit === "contain" ? "contain" : "";
+    const badge = t.it.kind === "video" ? el("span", { className: "badge" }, "▶") : t.it.kind === "gif" ? el("span", { className: "badge" }, "GIF") : null;
+    const tile = el("button", { className: "tile", type: "button", "aria-label": say(t.it) }, el("span", { className: "in" }, img, badge));
+    tile.style.cssText = `left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${t.it.c}`;
+    tile.onclick = () => openBox(tile, t.it);
+    tile.order = t.order;
+    return tile;
+  });
+}
+function groupIndex(i) {
+  let g = 0;
+  while (g + 1 < state.starts.length && state.starts[g + 1] <= i) g++;
+  return g;
+}
+function chrome() {
+  const g = groupIndex(state.page);
+  [...ui.lines.children].forEach((b, j) => b.setAttribute("aria-current", String(j === g)));
   ui.prev.disabled = state.page <= 0;
   ui.next.disabled = state.page >= state.pages.length - 1;
-  applyTheme(theme(items));
-  setBackdrop(items[0]);
-  $$("button", ui.swatches).forEach(b => b.setAttribute("aria-current", String(!!page && !!page.group && +b.dataset.key === page.group.key)));
-  if (state.pages.length) history.replaceState(null, "", `#${state.page + 1}`);
+  history.replaceState(null, "", `#${state.page + 1}`);
 }
-
 function setBackdrop(it) {
-  const old = $$("img", ui.backdrop);
-  if (!it) { old.forEach(i => i.classList.remove("on")); return; }
-  const img = el("img", { src: thumb(it), alt: "" });
-  img.onload = () => { requestAnimationFrame(() => img.classList.add("on")); old.forEach(i => { i.classList.remove("on"); setTimeout(() => i.remove(), 1200); }); };
-  ui.backdrop.append(img);
-}
-
-function renderSwatches() {
-  if (ui.sort.value !== "color") return ui.swatches.replaceChildren();
-  const seen = new Map();
-  state.pages.forEach((p, i) => { if (!seen.has(p.group.key)) seen.set(p.group.key, i); });
-  ui.swatches.replaceChildren(...[...seen].map(([key, i]) => {
-    const g = groupOf[key];
-    return el("button", { style: `background:${g.color}`, title: g.name, "aria-label": g.name, "data-key": key, onclick: () => go(i) });
+  const layer = el("div", { className: "layer" }, el("img", { src: thumb(it), alt: "" }));
+  ui.backdrop.append(layer);
+  layer.firstChild.decode().catch(() => {}).then(() => requestAnimationFrame(() => {
+    layer.classList.add("on");
+    [...ui.backdrop.children].filter(x => x !== layer).forEach(x => { x.classList.remove("on"); setTimeout(() => x.remove(), 1500); });
   }));
 }
 
-// ------------------------------------------------------------ animation
-// Each tile shrinks into a thin strip at one of its edges, then the next page grows back out.
-const EDGES = ["inset(0 0 calc(100% - 3px) 0)", "inset(calc(100% - 3px) 0 0 0)", "inset(0 calc(100% - 3px) 0 0)", "inset(0 0 0 calc(100% - 3px))"];
-const FULL = "inset(0 0 0 0)";
-const pick = () => EDGES[Math.floor(Math.random() * EDGES.length)];
-const anim = (node, frames, opts) => node.animate(frames, { fill: "both", ...opts }).finished;
-
-async function decode(items) {
-  await Promise.race([Promise.all(items.map(it => { const i = new Image(); i.src = thumb(it); return i.decode().catch(() => {}); })), wait(700)]);
+// ------------------------------------------------------------ the strip animation
+// A tile shrinks toward one of its edges until it is a thin line while its picture is scaled the
+// opposite way, so the picture stays put and is cropped rather than squashed. Only transforms move,
+// which the graphics card handles, so it stays smooth.
+const ORIGINS = ["50% 0%", "50% 100%", "0% 50%", "100% 50%"];
+const easeIn = t => t * t * t;
+const easeOut = t => 1 - Math.pow(1 - t, 4);
+function strip(tile, closing, { duration, delay }) {
+  const dir = Math.floor(Math.random() * 4), axis = dir < 2 ? "Y" : "X";
+  const size = dir < 2 ? tile.offsetHeight : tile.offsetWidth, min = Math.min(.5, 2 / size);
+  const outer = [], inner = [];
+  for (let k = 0; k <= 24; k++) {
+    const t = k / 24, e = closing ? easeIn(t) : easeOut(t);
+    const s = closing ? 1 - (1 - min) * e : min + (1 - min) * e;
+    const fade = closing ? (t > .86 ? 0 : 1) : (t < .04 ? 0 : 1);
+    outer.push({ offset: t, transform: `scale${axis}(${s})`, opacity: fade });
+    inner.push({ offset: t, transform: `scale${axis}(${1 / s})` });
+  }
+  const inn = tile.firstChild;
+  tile.style.transformOrigin = inn.style.transformOrigin = ORIGINS[dir];
+  tile.classList.add("anim");
+  const opts = { duration, delay, easing: "linear", fill: "both" };
+  return Promise.all([tile.animate(outer, opts).finished, inn.animate(inner, opts).finished]);
 }
-function preload(page) { page && page.items.forEach(it => { new Image().src = thumb(it); }); }
+const settle = tile => { tile.getAnimations({ subtree: true }).forEach(a => a.cancel()); tile.classList.remove("anim"); };
 
-async function go(index) {
-  if (!state.pages.length) index = 0;
+async function go(index, { instant = false } = {}) {
   index = Math.max(0, Math.min(index, state.pages.length - 1));
+  if (!state.pages.length) return;
   if (state.busy) { state.queued = index; return; }
+  if (index === state.page && ui.win.children.length && !instant) return;
   state.busy = true;
   const page = state.pages[index];
-  if (calm.matches) {
-    await anim(ui.board, [{ opacity: 1 }, { opacity: 0 }], { duration: 140 });
-    state.page = index; render(page);
-    await anim(ui.board, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
-    ui.board.getAnimations().forEach(a => a.cancel());
+  const ready = warmPage(page);
+  const old = [...ui.win.children];
+  if (instant || calm.matches) {
+    if (!instant && old.length) await ui.win.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "both" }).finished;
+    const tiles = buildTiles(page, await ready);
+    ui.win.replaceChildren(...tiles);
+    state.page = index; chrome();
+    if (!instant) await ui.win.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }).finished;
+    ui.win.getAnimations().forEach(a => a.cancel());
   } else {
-    const tiles = ui.tiles;
-    await Promise.all(tiles.map(t => anim(t, [{ clipPath: FULL }, { clipPath: t.out = pick() }],
-      { duration: 360, delay: Math.random() * 200, easing: "cubic-bezier(.7,0,.84,0)" })));
-    await Promise.all(tiles.map(t => anim(t, [{ opacity: 1 }, { opacity: 0 }], { duration: 120 })));
-    await decode(page ? page.items : []);
-    state.page = index; render(page);
-    const title = $(".hero .title");
-    await Promise.all([
-      ...tiles.map((t, i) => anim(t, [{ clipPath: pick(), opacity: 1 }, { clipPath: FULL, opacity: 1 }],
-        { duration: 620, delay: 60 + i * 45 + Math.random() * 140, easing: "cubic-bezier(.16,1,.3,1)" })),
-      anim(title, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: FULL }], { duration: 700, delay: 380, easing: "cubic-bezier(.65,0,.35,1)" }),
-    ]);
-    [...tiles, title].forEach(t => t.getAnimations().forEach(a => a.cancel()));
+    await Promise.all(old.map(t => strip(t, true, { duration: 300, delay: Math.random() * 150 })));
+    old.forEach(t => t.remove());
+    const tiles = buildTiles(page, await ready);
+    ui.win.append(...tiles);
+    state.page = index; chrome();
+    await new Promise(requestAnimationFrame);
+    await Promise.all(tiles.map(t => strip(t, false, { duration: 560, delay: 40 + t.order * 55 + Math.random() * 90 })));
+    tiles.forEach(settle);
   }
-  preload(state.pages[index + 1]);
+  setBackdrop(page.items[0]);
+  warmAround(index);
   state.busy = false;
   if (state.queued != null) { const q = state.queued; state.queued = null; go(q); }
 }
-
-// ------------------------------------------------------------ full picture view
-function showItem(i) {
-  const items = state.pages[state.page].items, it = items[i];
-  state.open = i;
-  $(".stage .blur").style.backgroundImage = `url("${thumb(it)}")`;
-  const media = it.movie
-    ? el("video", { src: original(it), poster: thumb(it), controls: it.kind === "video", autoplay: true, muted: true, loop: true, playsInline: true, "aria-label": say(it) })
-    : el("img", { src: original(it), alt: say(it) });
-  $(".stage .media").replaceChildren(media);
-  $(".d-date").textContent = DAY.format(it.ts);
-  chips($(".d-colors"), it.colors);
-  $(".d-size").textContent = `${it.w} × ${it.h} · ${it.kind === "image" ? "Picture" : it.kind === "gif" ? "GIF" : "Video"}`;
-  $(".d-tagcard").hidden = !it.tags.length;
-  $(".d-tags").textContent = it.tags.join(", ");
-  $(".full").href = original(it);
-  const page = state.pages[state.page];
-  $(".d-caption .script").textContent = page.group ? "Collection" : "Archive";
-  $(".d-caption .title").textContent = page.group ? page.group.name : FULLMONTH.format(it.ts);
-  $(".dotrow").replaceChildren(...items.map((x, j) => el("button", { "aria-label": `Picture ${j + 1}`, "aria-current": String(j === i), onclick: () => step(j) })));
-  $(".d-prev").disabled = i === 0;
-  $(".d-next").disabled = i === items.length - 1;
+const stepPage = d => go((state.queued ?? state.page) + d);
+function stepColor(d) {
+  const g = groupIndex(state.queued ?? state.page) + d;
+  if (g >= 0 && g < state.starts.length) go(state.starts[g]);
 }
 
-async function step(i) {
-  const items = state.pages[state.page].items;
-  if (i < 0 || i >= items.length || i === state.open || state.busy) return;
-  state.busy = true;
-  const media = $(".stage .media");
-  if (!calm.matches) await anim(media, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${i > state.open ? -24 : 24}px)` }], { duration: 200, easing: "ease-in" });
-  showItem(i);
-  if (!calm.matches) await anim(media, [{ opacity: 0, transform: `translateX(${i > state.open ? 24 : -24}px)` }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.16,1,.3,1)" });
-  media.getAnimations().forEach(a => a.cancel());
-  state.busy = false;
+// ------------------------------------------------------------ lines, wheel, keys, swipes
+function buildLines() {
+  ui.lines.replaceChildren(...DATA.groups.filter((_, j) => j < state.starts.length).map((g, j) =>
+    el("button", { type: "button", "aria-label": g.name, onclick: () => go(state.starts[j]) })));
+}
+let wheelSum = 0, lastWheel = 0, wheelLocked = false;
+addEventListener("wheel", e => {
+  if (!ui.box.hidden || !state.ready) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now - lastWheel > 250) wheelSum = 0;
+  lastWheel = now;
+  if (wheelLocked) return;
+  const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+  wheelSum += sideways ? e.deltaX : e.deltaY;
+  if (Math.abs(wheelSum) < 40) return;
+  wheelLocked = true;
+  (sideways ? stepPage : stepColor)(Math.sign(wheelSum));
+  wheelSum = 0;
+  // one step per flick: unlock once the page has settled and the wheel has gone quiet
+  const unlock = () => (!state.busy && performance.now() - lastWheel > 180) ? (wheelLocked = false) : setTimeout(unlock, 60);
+  setTimeout(unlock, 250);
+}, { passive: false });
+
+addEventListener("keydown", e => {
+  if (!state.ready) return;
+  if (!ui.box.hidden) { if (e.key === "Escape") closeBox(); return; }
+  const keys = { ArrowRight: () => stepPage(1), ArrowLeft: () => stepPage(-1), ArrowDown: () => stepColor(1), ArrowUp: () => stepColor(-1) };
+  if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+});
+
+let touch = null;
+addEventListener("pointerdown", e => { if (e.pointerType !== "mouse" && ui.box.hidden) touch = { x: e.clientX, y: e.clientY }; });
+addEventListener("pointerup", e => {
+  if (!touch || !state.ready) return;
+  const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+  touch = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
+  Math.abs(dx) > Math.abs(dy) ? stepPage(dx < 0 ? 1 : -1) : stepColor(dy < 0 ? 1 : -1);
+});
+ui.prev.onclick = () => stepPage(-1);
+ui.next.onclick = () => stepPage(1);
+
+// cursor glow
+if (fine.matches) {
+  let x = 0, y = 0, frame = 0;
+  addEventListener("pointermove", e => {
+    x = e.clientX; y = e.clientY;
+    ui.glow.classList.add("on");
+    frame ||= requestAnimationFrame(() => { frame = 0; ui.glow.style.transform = `translate3d(${x}px,${y}px,0)`; });
+  });
+  document.documentElement.addEventListener("pointerleave", () => ui.glow.classList.remove("on"));
 }
 
-async function openItem(i) {
-  if (state.busy || !state.pages[state.page]?.items[i]) return;
+// ------------------------------------------------------------ pop-out view
+function boxRect(it) {
+  const s = state.size, phone = s.vw < 700;
+  const maxW = s.vw * (phone ? .9 : .78) - (phone ? 0 : 120), maxH = s.vh * (phone ? .72 : .84);
+  let w = maxW, h = w / it.a;
+  if (h > maxH) { h = maxH; w = h * it.a; }
+  return { left: (s.vw - w) / 2, top: (s.vh - h) / 2 - (phone ? 28 : 0), width: w, height: h };
+}
+function fromTile(tile, r) {
+  const t = tile.getBoundingClientRect();
+  return `translate(${t.left - r.left}px,${t.top - r.top}px) scale(${t.width / r.width},${t.height / r.height})`;
+}
+async function openBox(tile, it) {
+  if (state.busy || !ui.box.hidden) return;
   state.busy = true;
-  const c = ui.curtain;
-  if (!calm.matches) await anim(c, [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: FULL }], { duration: 420, easing: "cubic-bezier(.7,0,.3,1)" });
-  showItem(i);
-  ui.detail.hidden = false;
-  $(".close").focus({ preventScroll: true });
-  if (!calm.matches) {
-    const cards = $$(".cards > *").filter(x => !x.hidden);
-    await Promise.all([
-      anim(c, [{ clipPath: FULL }, { clipPath: "inset(0 0 0 100%)" }], { duration: 650, easing: "cubic-bezier(.65,0,.35,1)" }),
-      ...cards.map((x, j) => anim(x, [{ opacity: 0, transform: "translateX(28px)" }, { opacity: 1, transform: "none" }], { duration: 520, delay: 300 + j * 70, easing: "cubic-bezier(.16,1,.3,1)" })),
-      anim($(".d-caption .title"), [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: FULL }], { duration: 700, delay: 420, easing: "cubic-bezier(.65,0,.35,1)" }),
-    ]);
-    [c, ...cards, $(".d-caption .title")].forEach(x => x.getAnimations().forEach(a => a.cancel()));
+  state.open = { tile, it };
+  const r = boxRect(it);
+  Object.assign(ui.fig.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+  ui.fig.style.setProperty("--c", it.c);
+  const img = el("img", { src: thumb(it), alt: say(it) });
+  ui.media.replaceChildren(img);
+  ui.box.hidden = false;
+  tile.style.visibility = "hidden";
+  const t = calm.matches ? 0 : 1;
+  await Promise.all([
+    ui.fig.animate([{ transform: fromTile(tile, r) }, { transform: "none" }], { duration: 520 * t, easing: "cubic-bezier(.2,.8,.2,1)" }).finished,
+    ui.shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 360 * t, fill: "both" }).finished,
+    ui.dl.animate([{ opacity: 0, translate: "-8px 0" }, { opacity: 1, translate: "0 0" }], { duration: 380 * t, delay: 300 * t, fill: "both", easing: "ease-out" }).finished,
+  ]);
+  ui.dl.focus({ preventScroll: true });
+  if (it.movie) {
+    ui.media.replaceChildren(el("video", { src: original(it), poster: thumb(it), autoplay: true, muted: true, loop: true,
+      playsInline: true, controls: it.kind === "video", "aria-label": say(it) }));
+  } else {
+    const full = new Image();
+    full.src = original(it);
+    full.decode().then(() => { if (state.open && state.open.it === it) img.src = full.src; }, () => {});
   }
   state.busy = false;
 }
-
-async function closeItem() {
-  if (state.busy || ui.detail.hidden) return;
+async function closeBox() {
+  if (!state.open || state.busy) return;
   state.busy = true;
-  const c = ui.curtain, back = ui.slots[state.open] || ui.open;
-  if (!calm.matches) await anim(c, [{ clipPath: "inset(0 0 0 100%)" }, { clipPath: FULL }], { duration: 400, easing: "cubic-bezier(.7,0,.3,1)" });
-  ui.detail.hidden = true;
-  $(".stage .media").replaceChildren();
+  const { tile } = state.open, r = ui.fig.getBoundingClientRect();
+  const t = calm.matches ? 0 : 1;
+  await Promise.all([
+    ui.fig.animate([{ transform: "none" }, { transform: fromTile(tile, r) }], { duration: 420 * t, easing: "cubic-bezier(.4,0,.2,1)", fill: "both" }).finished,
+    ui.shade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380 * t, fill: "both" }).finished,
+    ui.dl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150 * t, fill: "both" }).finished,
+  ]);
+  tile.style.visibility = "";
+  ui.box.hidden = true;
+  ui.media.replaceChildren();
+  [ui.fig, ui.shade, ui.dl].forEach(x => x.getAnimations().forEach(a => a.cancel()));
+  tile.focus({ preventScroll: true });
   state.open = null;
-  back.focus({ preventScroll: true });
-  if (!calm.matches) await anim(c, [{ clipPath: FULL }, { clipPath: "inset(0 100% 0 0)" }], { duration: 560, easing: "cubic-bezier(.65,0,.35,1)" });
-  c.getAnimations().forEach(a => a.cancel());
   state.busy = false;
 }
+ui.shade.onclick = closeBox;
+ui.dl.onclick = async () => {
+  const it = state.open && state.open.it;
+  if (!it) return;
+  ui.dl.classList.add("busy");
+  try {
+    const res = await fetch(original(it));
+    if (!res.ok) throw new Error(res.status);
+    const url = URL.createObjectURL(await res.blob());
+    const a = el("a", { href: url, download: `inspo-${it.id}${it.ext}` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch {
+    window.open(original(it), "_blank", "noopener");
+  }
+  ui.dl.classList.remove("busy");
+};
 
-// ------------------------------------------------------------ wiring
-ui.prev.onclick = () => go(state.page - 1);
-ui.next.onclick = () => go(state.page + 1);
-ui.open.onclick = () => openItem(0);
-ui.slots.forEach(s => s.onclick = () => openItem(+s.dataset.slot));
-$(".close").onclick = closeItem;
-$(".d-prev").onclick = () => step(state.open - 1);
-$(".d-next").onclick = () => step(state.open + 1);
-let typing;
-ui.search.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { buildPages(); go(0); }, 250); };
-ui.sort.onchange = () => { buildPages(); go(0); };
-document.addEventListener("keydown", e => {
-  if (e.target.matches("input, select")) { if (e.key === "Escape") e.target.blur(); return; }
-  if (e.key === "/") { e.preventDefault(); ui.search.focus(); return; }
-  const open = !ui.detail.hidden;
-  if (e.key === "Escape" && open) closeItem();
-  else if (e.key === "ArrowRight") open ? step(state.open + 1) : go(state.page + 1);
-  else if (e.key === "ArrowLeft") open ? step(state.open - 1) : go(state.page - 1);
+// ------------------------------------------------------------ resize
+let resizing;
+addEventListener("resize", () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => {
+    if (!state.ready || state.open) return;
+    const first = state.pages[state.page]?.items[0];
+    applySize(); paginate(); buildLines();
+    go(Math.max(0, state.pages.findIndex(p => p.items.includes(first))), { instant: true });
+  }, 200);
 });
 
-buildPages();
-state.page = Math.max(0, Math.min((parseInt(location.hash.slice(1), 10) || 1) - 1, state.pages.length - 1));
-render(state.pages[state.page]);
-preload(state.pages[state.page + 1]);
+// ------------------------------------------------------------ start: the lines double as the loading bar
+async function start() {
+  applySize(); paginate(); buildLines();
+  state.page = Math.max(0, Math.min((parseInt(location.hash.slice(1), 10) || 1) - 1, state.pages.length - 1));
+  const lines = ui.lines, n = lines.children.length;
+  const box = lines.getBoundingClientRect(), scale = 1.4;
+  lines.style.transform = `translate(${innerWidth / 2 - box.left - box.width / 2 + 10 * scale}px,0) scale(${scale})`;
+  ui.pct.style.top = innerHeight / 2 + box.height * scale / 2 + 22 + "px";
+
+  // first: this page and its neighbors, decoded; plus the first page of every color, downloaded
+  const near = [state.pages[state.page], state.pages[state.page + 1], state.pages[state.page - 1]].filter(Boolean);
+  const firsts = state.starts.map(i => state.pages[i]);
+  const jobs = [...near.flatMap(p => p.items.map(it => picture(it))),
+    ...firsts.flatMap(p => p.items.map(it => new Promise(res => { const i = new Image(); i.onload = i.onerror = res; i.src = thumb(it); })))];
+  let done = 0;
+  const tick = () => {
+    done++;
+    const p = done / jobs.length;
+    ui.pct.textContent = Math.round(p * 100) + "%";
+    [...lines.children].forEach((b, j) => b.classList.toggle("lit", j < Math.round(p * n)));
+  };
+  await Promise.race([Promise.all(jobs.map(j => j.then(tick))), wait(20000)]);
+  ui.pct.textContent = "100%";
+  [...lines.children].forEach(b => b.classList.add("lit"));
+  await wait(250);
+
+  ui.pct.classList.add("gone");
+  lines.style.transform = "";
+  await wait(calm.matches ? 0 : 500);
+  lines.classList.remove("loading");
+  $(".stage").classList.add("ready");
+  await wait(calm.matches ? 0 : 250);
+  state.ready = true;
+  const i = state.page;
+  state.page = -1;
+  await go(i);
+  fetchAll(i);
+}
+start();

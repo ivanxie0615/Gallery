@@ -11,7 +11,7 @@ Pinterest links are left out, and each item gets a new id that reveals nothing.
 It writes website/data.js, website/grid/ (smaller pictures for the pages) and
 website/media/ (full-size originals). None of those go in git.
 """
-import argparse, colorsys, datetime, hashlib, json, shutil, sqlite3, subprocess, sys
+import argparse, colorsys, hashlib, json, shutil, sqlite3, subprocess, sys
 from pathlib import Path
 
 try:
@@ -20,7 +20,7 @@ except ImportError:
     sys.exit("Install Pillow first:  python3 -m pip install pillow")
 
 HERE = Path(__file__).resolve().parent
-GRID_SIZE, GRID_QUALITY = 760, 72
+GRID_SIZE, GRID_QUALITY = 900, 74
 
 # Each color family gets a light, middle and dark name. Hue ranges are in degrees.
 HUES = [  # (until hue, family word, light, middle, dark)
@@ -103,6 +103,8 @@ def run(lib, out, media_base):
                 im.thumbnail((GRID_SIZE, GRID_SIZE))
                 im.save(g, "WEBP", quality=GRID_QUALITY)
         grid_bytes += g.stat().st_size
+        with Image.open(g) as im:
+            gw, gh = im.size
 
         # full-size original; .mov becomes .mp4 so every browser can play it
         if ext == ".mov":
@@ -118,17 +120,11 @@ def run(lib, out, media_base):
             media_bytes += dest.stat().st_size
 
         colors = [c[0] for c in it.get("colors", [])[:5]] or ["#777777"]
-        key, name, words = family(colors[0])
-        for c in colors[1:3]:
-            words += family(c)[2]
+        key, name, _ = family(colors[0])
         groups.setdefault(key, {"key": key, "name": name, "color": colors[0], "n": 0})["n"] += 1
         h, l, s = hls(colors[0])
-        when = datetime.datetime.fromtimestamp(it["ts"] / 1000)
-        words += [it["kind"], "picture" if it["kind"] == "image" else it["kind"],
-                  str(when.year), when.strftime("%B").lower()] + list(it.get("tags", []))
-        items.append({"id": hid, "ts": it["ts"], "kind": it["kind"], "w": it.get("w", 1), "h": it.get("h", 1),
-                      "colors": colors, "g": key, "hue": round(h), "sat": round(s, 2), "lit": round(l, 2),
-                      "tags": it.get("tags", []), "ext": ext, "movie": movie, "words": sorted(set(words))})
+        items.append({"id": hid, "ts": it["ts"], "kind": it["kind"], "movie": movie, "ext": ext,
+                      "a": round(gw / gh, 4), "c": colors[0], "g": key, "hue": round(h), "sat": round(s, 2), "lit": round(l, 2)})
 
     # A color with fewer than a page of pictures joins the biggest group of its family
     # (for example a few "Blush" pictures join "Crimson"), so pages aren't half empty.
