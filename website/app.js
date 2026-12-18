@@ -13,7 +13,7 @@ const clip = it => `grid/${it.id}.mp4`;
 const say = it => `${it.kind === "image" ? "Picture" : it.kind === "gif" ? "GIF" : "Video"} saved ${DAY.format(it.ts)}`;
 
 const ui = {
-  win: $(".window"), lines: $(".lines"), pct: $(".loader-pct"),
+  win: $(".window"), lines: $(".lines"),
   backdrop: $(".backdrop"), glow: $(".glowfield"), box: $(".lightbox"), shade: $(".shade"),
   fig: $(".lb-fig"), media: $(".lb-media"), dl: $(".lb-dl"),
 };
@@ -408,38 +408,15 @@ addEventListener("resize", () => {
   }, 200);
 });
 
-// ------------------------------------------------------------ start: the lines double as the loading bar
+// ------------------------------------------------------------ start: the lines and window fade in,
+// then the first screen arrives the same way as switching lines
 async function start() {
   applySize(); paginate(); buildLines();
   state.page = Math.max(0, Math.min((parseInt(location.hash.slice(1), 10) || 1) - 1, state.pages.length - 1));
-  const lines = ui.lines, n = lines.children.length;
-  const box = lines.getBoundingClientRect();
-  lines.style.transform = `translate(${Math.round(innerWidth / 2 - (box.right - 18))}px,0)`;
-  ui.pct.style.top = innerHeight / 2 + box.height / 2 + 22 + "px";
-
-  // first: this page and its neighbors, decoded; plus the first page of every color, downloaded
-  const near = [state.pages[state.page], state.pages[state.page + 1], state.pages[state.page - 1]].filter(Boolean);
-  const firsts = state.starts.map(i => state.pages[i]);
-  const jobs = [...near.flatMap(p => p.items.map(it => picture(it))),
-    ...firsts.flatMap(p => p.items.map(it => new Promise(res => { const i = new Image(); i.onload = i.onerror = res; i.src = thumb(it); })))];
-  let done = 0;
-  const tick = () => {
-    done++;
-    const p = done / jobs.length;
-    ui.pct.textContent = Math.round(p * 100) + "%";
-    [...lines.children].forEach((b, j) => b.classList.toggle("lit", j < Math.round(p * n)));
-  };
-  await Promise.race([Promise.all(jobs.map(j => j.then(tick))), wait(20000)]);
-  ui.pct.textContent = "100%";
-  [...lines.children].forEach(b => b.classList.add("lit"));
-  await wait(250);
-
-  ui.pct.classList.add("gone");
-  lines.style.transform = "";
-  await wait(calm.matches ? 0 : 500);
-  lines.classList.remove("loading");
-  $(".stage").classList.add("ready");
-  await wait(calm.matches ? 0 : 250);
+  const first = warmPage(state.pages[state.page]);
+  warmAround(state.page);
+  requestAnimationFrame(() => { ui.lines.classList.add("shown"); $(".stage").classList.add("ready"); });
+  await Promise.all([Promise.race([first, wait(15000)]), wait(calm.matches ? 0 : 750)]);
   state.ready = true;
   const i = state.page;
   state.page = -1;
