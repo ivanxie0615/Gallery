@@ -13,7 +13,7 @@ const clip = it => `grid/${it.id}.mp4`;
 const say = it => `${it.kind === "image" ? "Picture" : it.kind === "gif" ? "GIF" : "Video"} saved ${DAY.format(it.ts)}`;
 
 const ui = {
-  win: $(".window"), lines: $(".lines"), pct: $(".loader-pct"), prev: $(".prev"), next: $(".next"),
+  win: $(".window"), lines: $(".lines"), pct: $(".loader-pct"),
   backdrop: $(".backdrop"), glow: $(".glowfield"), box: $(".lightbox"), shade: $(".shade"),
   fig: $(".lb-fig"), media: $(".lb-media"), dl: $(".lb-dl"),
 };
@@ -38,7 +38,6 @@ function measure() {
 function applySize() {
   const s = state.size = measure();
   Object.assign(ui.win.style, { width: s.W + "px", height: s.H + "px" });
-  $(".pager").style.width = s.W + "px";
 }
 
 // ------------------------------------------------------------ layout
@@ -67,7 +66,7 @@ function paginate() {
         const r = (T - (seq.length - 1) * GAP) / sumT;
         const shape = seq.reduce((n, x) => n + Math.abs(Math.log(x.t / ideal)), 0) / seq.length;
         const left = list.length - j;
-        const score = 4 * Math.abs(Math.log(Math.min(r, 1.12) === r ? r : r * 1.5)) + shape + (left > 0 && left < 3 ? .6 : 0);
+        const score = 4 * Math.abs(Math.log(Math.min(r, 1.12) === r ? r : r * 1.5)) + shape + (left > 0 && left < (cols ? 3 : 4) ? 1.6 : 0);
         if (!best || score < best.score) best = { score, strips: [...seq] };
       }
       if (j >= list.length || used >= T * 1.15 || seq.length >= 7) return;
@@ -180,10 +179,7 @@ function groupIndex(i) {
   return g;
 }
 function chrome() {
-  const g = groupIndex(state.page);
-  [...ui.lines.children].forEach((b, j) => b.setAttribute("aria-current", String(j === g)));
-  ui.prev.disabled = state.page <= 0;
-  ui.next.disabled = state.page >= state.pages.length - 1;
+  [...ui.lines.children].forEach((b, j) => b.setAttribute("aria-current", String(j === state.page)));
   history.replaceState(null, "", `#${state.page + 1}`);
 }
 // average of the pictures' main colors (hue averaged around the color wheel)
@@ -267,39 +263,39 @@ async function go(index, { instant = false } = {}) {
   if (state.queued != null) { const q = state.queued; state.queued = null; go(q); }
 }
 const stepPage = d => go((state.queued ?? state.page) + d);
-function stepColor(d) {
-  const g = groupIndex(state.queued ?? state.page) + d;
-  if (g >= 0 && g < state.starts.length) go(state.starts[g]);
-}
 
 // ------------------------------------------------------------ lines, wheel, keys, swipes
 function buildLines() {
-  ui.lines.replaceChildren(...DATA.groups.filter((_, j) => j < state.starts.length).map((g, j) =>
-    el("button", { type: "button", "aria-label": g.name, onclick: () => go(state.starts[j]) })));
+  const n = state.pages.length, step = Math.max(5, Math.min(13, (state.size.vh * .8) / n));
+  ui.lines.style.setProperty("--step", step.toFixed(2) + "px");
+  ui.lines.replaceChildren(...state.pages.map((p, j) =>
+    el("button", { type: "button", "aria-label": `${p.group.name}, screen ${j + 1} of ${n}`, onclick: () => go(j) })));
 }
-// One flick moves one step. A trackpad keeps sending smaller and smaller amounts after a flick;
-// those are ignored, but a new flick (the amount jumps up again, or a pause) counts straight away.
-let wheelSum = 0, lastWheel = 0, lastSize = 0, coolUntil = 0;
+// One scroll moves one screen. Nothing counts while a screen is changing. After that, a scroll
+// counts only if it is new: a short pause first, or a clear surge after the previous one died down
+// (a trackpad keeps sending ever smaller amounts after a swipe; those are ignored).
+let wheelSum = 0, lastWheel = 0, quietest = Infinity, cool = 0, gesture = false;
 addEventListener("wheel", e => {
   if (!ui.box.hidden || !state.ready) return;
   e.preventDefault();
   const now = performance.now(), sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
   const d = (sideways ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 33 : 1), size = Math.abs(d);
-  const fresh = now - lastWheel > 140 || size > lastSize * 1.6 + 4;
-  lastWheel = now; lastSize = size;
-  if (now < coolUntil && !fresh) return;
-  if (fresh) wheelSum = 0;
+  const pause = now - lastWheel > 160;
+  lastWheel = now;
+  if (state.busy || now < cool) { quietest = Math.min(quietest, size); wheelSum = 0; gesture = false; return; }
+  const surge = quietest < Infinity && size > quietest * 3 + 6;
+  if (pause || surge || !cool) { gesture = true; wheelSum = 0; }
+  if (!gesture) { quietest = Math.min(quietest, size); return; }
   wheelSum += d;
   if (Math.abs(wheelSum) < 12) return;
-  (sideways ? stepPage : stepColor)(Math.sign(wheelSum));
-  wheelSum = 0;
-  coolUntil = now + 450;
+  stepPage(Math.sign(wheelSum));
+  wheelSum = 0; quietest = Infinity; cool = now + 300; gesture = false;
 }, { passive: false });
 
 addEventListener("keydown", e => {
   if (!state.ready) return;
   if (!ui.box.hidden) { if (e.key === "Escape") closeBox(); return; }
-  const keys = { ArrowRight: () => stepPage(1), ArrowLeft: () => stepPage(-1), ArrowDown: () => stepColor(1), ArrowUp: () => stepColor(-1) };
+  const keys = { ArrowRight: () => stepPage(1), ArrowLeft: () => stepPage(-1), ArrowDown: () => stepPage(1), ArrowUp: () => stepPage(-1) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
 
@@ -310,10 +306,8 @@ addEventListener("pointerup", e => {
   const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
   touch = null;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 50) return;
-  Math.abs(dx) > Math.abs(dy) ? stepPage(dx < 0 ? 1 : -1) : stepColor(dy < 0 ? 1 : -1);
+  stepPage((Math.abs(dx) > Math.abs(dy) ? dx : dy) < 0 ? 1 : -1);
 });
-ui.prev.onclick = () => stepPage(-1);
-ui.next.onclick = () => stepPage(1);
 
 // cursor glow
 if (fine.matches) {
@@ -419,9 +413,9 @@ async function start() {
   applySize(); paginate(); buildLines();
   state.page = Math.max(0, Math.min((parseInt(location.hash.slice(1), 10) || 1) - 1, state.pages.length - 1));
   const lines = ui.lines, n = lines.children.length;
-  const box = lines.getBoundingClientRect(), scale = 1.4;
-  lines.style.transform = `translate(${innerWidth / 2 - box.left - box.width / 2 - 10 * scale}px,0) scale(${scale})`;
-  ui.pct.style.top = innerHeight / 2 + box.height * scale / 2 + 22 + "px";
+  const box = lines.getBoundingClientRect();
+  lines.style.transform = `translate(${Math.round(innerWidth / 2 - (box.right - 18))}px,0)`;
+  ui.pct.style.top = innerHeight / 2 + box.height / 2 + 22 + "px";
 
   // first: this page and its neighbors, decoded; plus the first page of every color, downloaded
   const near = [state.pages[state.page], state.pages[state.page + 1], state.pages[state.page - 1]].filter(Boolean);
