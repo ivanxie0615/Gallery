@@ -26,8 +26,15 @@
 
 ## Rules
 - Never commit, upload or print anything from `gallery-library/`. `library.db` contains the Discord bot token, and the folder holds rejected and unreviewed files.
-- Only items with `status == "keep"` may be uploaded or published. Also leave out message text, file names and Discord links unless the owner agrees.
+- Only items with `status == "keep"` may be uploaded or published. Exception the owner chose on 2026-12-18: `autosave.py` marks the server owner's own new uploads and Pinterest pins in the watched channel (#general) as keep and publishes them without review; likely screenshots and link previews still wait for review, and other people's posts are not saved. Also leave out message text, file names and Discord links unless the owner agrees.
 - A published site can be seen by anyone with the address unless access is restricted. Confirm with the owner before the first public deploy.
+
+## Automatic saving (`autosave.py`)
+- Set up 2026-12-18 on #general: a LaunchAgent (`~/Library/LaunchAgents/com.gallery.autosave.plist`) runs `python3 autosave.py` every 15 minutes while the Mac is awake. It imports new posts by the server owner (via `import_channel(..., only_author=)`), marks them keep (see Rules), then rebuilds the site, uploads new originals to Blob and runs `vercel deploy --prod`.
+- Started from the newest message at setup; older #general posts were not imported.
+- State lives in library meta (`auto:channel`, `auto:author`, `auto:dirty`, `auto:uploaded` = originals already in Blob, `auto:failing`). Log with counts only: `gallery-library/autosave.log`.
+- `python3 autosave.py --publish` republishes (use after review changes); `--off` removes the schedule. `build_website.py` is incremental: it reuses existing grid pictures, clips and originals and deletes ones no longer kept.
+- The rest of the pipeline is unchanged: the review app still works, and its Keep/Out changes reach the site on the next publish.
 
 ## Hosting the media
 Checked December 2026; recheck before relying on these.

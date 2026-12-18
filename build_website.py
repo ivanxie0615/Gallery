@@ -9,7 +9,8 @@ Then:  python3 -m http.server 8790 --bind 127.0.0.1 --directory website
 Only items with status "keep" are used. Message text, file names, Discord links and
 Pinterest links are left out, and each item gets a new id that reveals nothing.
 It writes website/data.js, website/grid/ (smaller pictures for the pages) and
-website/media/ (full-size originals). None of those go in git.
+website/media/ (full-size originals). None of those go in git. Pictures made by an earlier
+build are reused, so a rebuild after adding a few pictures takes seconds.
 """
 import argparse, colorsys, hashlib, json, shutil, sqlite3, subprocess, sys
 from pathlib import Path
@@ -71,11 +72,11 @@ def run(lib, out, media_base):
             if i.get("status") == "keep" and i.get("kind") in ("image", "gif", "video") and i.get("file")]
     db.close()
 
+    # Only pictures that are new since the last build are made; files of items no longer kept are removed.
     grid, media = out / "grid", out / "media"
     for d in (grid, media):
-        shutil.rmtree(d, ignore_errors=True)
-        d.mkdir(parents=True)
-    copy_media = not media_base.startswith("http")
+        d.mkdir(parents=True, exist_ok=True)
+    wanted = set()
 
     items, groups, grid_bytes, media_bytes = [], {}, 0, 0
     for it in sorted(kept, key=lambda i: i["ts"]):
@@ -85,23 +86,29 @@ def run(lib, out, media_base):
 
         # smaller picture used on the pages
         g = grid / f"{hid}.webp"
+        wanted.add(g.name)
         poster = lib / "thumbs" / f"{it['id']}.webp"
         movie = bool(it.get("movie"))  # videos, and GIFs that are saved as video files
-        if movie and poster.exists():
-            shutil.copyfile(poster, g)
+        if g.exists():
+            pass  # made in an earlier build
+        elif movie and poster.exists():
+            shutil.copyfile(poster, g.with_suffix(".part"))
+            g.with_suffix(".part").rename(g)
         elif movie:  # no still made yet: take one from the video
             frame = grid / f"{hid}.png"
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.3", "-i", str(src), "-frames:v", "1",
                             "-vf", f"scale='min({GRID_SIZE},iw)':-2", str(frame)], check=True)
             with Image.open(frame) as im:
-                im.save(g, "WEBP", quality=GRID_QUALITY)
+                im.save(g.with_suffix(".part"), "WEBP", quality=GRID_QUALITY)
             frame.unlink()
+            g.with_suffix(".part").rename(g)
         else:
             with Image.open(src) as im:
                 im = ImageOps.exif_transpose(im)
                 im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P", "PA") else "RGB")
                 im.thumbnail((GRID_SIZE, GRID_SIZE))
-                im.save(g, "WEBP", quality=GRID_QUALITY)
+                im.save(g.with_suffix(".part"), "WEBP", quality=GRID_QUALITY)
+            g.with_suffix(".part").rename(g)
         grid_bytes += g.stat().st_size
         with Image.open(g) as im:
             gw, gh = im.size
@@ -110,24 +117,31 @@ def run(lib, out, media_base):
         loop = it["kind"] in ("gif", "video")
         if loop:
             clip = grid / f"{hid}.mp4"
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", "30", "-an",
-                            "-vf", f"scale='trunc(min({GRID_SIZE},iw)/2)*2':-2,fps=30", "-c:v", "libx264",
-                            "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(clip)],
-                           check=True)
+            wanted.add(clip.name)
+            if not clip.exists():
+                part = clip.with_suffix(".part.mp4")   # renamed once complete, so a cut-off run never leaves half a clip
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", "30", "-an",
+                                "-vf", f"scale='trunc(min({GRID_SIZE},iw)/2)*2':-2,fps=30", "-c:v", "libx264",
+                                "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(part)],
+                               check=True)
+                part.rename(clip)
             grid_bytes += clip.stat().st_size
 
         # full-size original; .mov becomes .mp4 so every browser can play it
         if ext == ".mov":
             ext = ".mp4"
-        if copy_media:
-            dest = media / f"{hid}{ext}"
+        dest = media / f"{hid}{ext}"
+        wanted.add(dest.name)
+        if not dest.exists():
+            part = dest.with_suffix(".part" + ext)
             if it["file"].lower().endswith(".mov"):
                 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-c:v", "libx264",
-                                "-pix_fmt", "yuv420p", "-crf", "23", "-movflags", "+faststart", "-c:a", "aac", str(dest)],
+                                "-pix_fmt", "yuv420p", "-crf", "23", "-movflags", "+faststart", "-c:a", "aac", str(part)],
                                check=True)
             else:
-                shutil.copyfile(src, dest)
-            media_bytes += dest.stat().st_size
+                shutil.copyfile(src, part)
+            part.rename(dest)
+        media_bytes += dest.stat().st_size
 
         colors = [c[0] for c in it.get("colors", [])[:5]] or ["#777777"]
         key, name, _ = family(colors[0])
@@ -151,12 +165,16 @@ def run(lib, out, media_base):
         if old != new:
             groups[new]["n"] += groups.pop(old)["n"]
     order = sorted(groups.values(), key=lambda g: g["key"])
+    for d in (grid, media):
+        for f in d.iterdir():
+            if f.name not in wanted:
+                f.unlink()
     data = {"media": media_base.rstrip("/") + "/", "groups": order, "items": items}
     text = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
     (out / "data.js").write_text("window.GALLERY=" + text + ";\n", encoding="utf-8")
     mb = lambda b: f"{b / 2**20:.0f} MB"
     print(f"Built {len(items)} kept items in {len(order)} color groups.")
-    print(f"Page pictures: {mb(grid_bytes)}" + (f", full-size originals: {mb(media_bytes)}" if copy_media else ""))
+    print(f"Page pictures: {mb(grid_bytes)}, full-size originals: {mb(media_bytes)}")
 
 
 if __name__ == "__main__":

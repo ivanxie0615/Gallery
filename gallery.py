@@ -332,7 +332,8 @@ def extract(msg, guild):
 job = {"running": False}
 
 
-def import_channel(token, channel):
+def import_channel(token, channel, only_author=None):
+    """only_author: a Discord user id; messages from anyone else are passed over."""
     try:
         info = discord(f"/channels/{channel}", token)
         if info.get("type") in (15, 16):
@@ -377,7 +378,8 @@ def import_channel(token, channel):
                     if m.get("type", 0) in (0, 19) and not (m.get("content") or m.get("attachments") or m.get("embeds")
                                                             or m.get("sticker_items") or m.get("message_snapshots") or m.get("poll")):
                         empties += 1
-                list(pool.map(one, [x for m in fresh for x in extract(m, guild)]))
+                mine = [m for m in fresh if not only_author or (m.get("author") or {}).get("id") == only_author]
+                list(pool.map(one, [x for m in mine for x in extract(m, guild)]))
                 job["messages"] += len(fresh)
                 if len(fresh) < 100:
                     break
@@ -385,6 +387,7 @@ def import_channel(token, channel):
             raise Problem("Discord sent the messages with their contents hidden. Turn on Message Content Intent on your app's Bot page, save, and import again.")
         if not job["messages"] and not stop and not job["stop"]:
             raise Problem("Discord returned no messages. Give the bot Read Message History on this channel, then import again.")
+        job["newest"] = newest
         if not job["stop"] and not job["failed"] and newest:
             store.meta("newest:" + channel, newest)
     except Problem as e:

@@ -25,7 +25,8 @@ def png(im, fmt="PNG", **k): b = io.BytesIO(); im.save(b, fmt, **k); return b.ge
 def mid(i): return str(((1577836800000 + i*650_000_000 - 1420070400000) << 22) + i)
 aid = 900000000000000000
 for i in range(260):
-    m = {"id": mid(i), "channel_id": "222222222222222222", "type": 0, "content": "", "attachments": [], "embeds": []}
+    m = {"id": mid(i), "channel_id": "222222222222222222", "type": 0, "content": "", "attachments": [], "embeds": [],
+         "author": {"id": "444444444444444444" if i % 5 else "555555555555555555"}}   # 444... owns the server
     def att(name, data, **k):
         global aid; aid += 1; files["/" + name] = data
         m["attachments"].append({"id": str(aid), "filename": name, "url": f"{B}/{name}", "proxy_url": "", **k})
@@ -63,6 +64,8 @@ class H(BaseHTTPRequestHandler):
                 if limited[0] == 2: code, body = 429, {"retry_after": .3}
                 else:
                     b = int(q.get("before", ["9"*20])[0]); body = [m for m in msgs if int(m["id"]) < b][:100]
+            elif "/guilds/" in u.path and u.path.endswith("/channels"): body = [{"id": "222222222222222222", "name": "inspo", "type": 0}]
+            elif "/guilds/" in u.path: body = {"id": "333333333333333333", "owner_id": "444444444444444444"}
             else: body = {"id": "222222222222222222", "name": "inspo", "type": 0, "guild_id": "333333333333333333"}
             data = json.dumps(body).encode()
         else:

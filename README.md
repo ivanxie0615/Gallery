@@ -15,4 +15,10 @@ Pictures are sorted by colour, one screen at a time. Scroll, use the arrow keys,
 
 On a Mac, use `python3`. A page opens in the browser: import the channel, review what to keep, then browse it.
 
+## Save new posts automatically
+
+    python3 autosave.py --setup general
+
+Watches one channel (here #general) every 15 minutes while the Mac is awake. Your new pictures, GIFs, videos and Pinterest pins are saved and published to the website; anything that looks like a screenshot, and link previews, wait on the Review page instead. Posts by other people are left alone. `python3 autosave.py --publish` republishes after you change something in Review, and `python3 autosave.py --off` stops it.
+
 `gallery-library/` is private and stays on this computer. Never commit it.
