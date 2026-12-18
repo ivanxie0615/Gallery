@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "buried-raster",
+        "value": "*",
+        "files": [
+          "website/index.html"
+        ],
+        "createdAt": "2026-12-18T04:47:45.792Z",
+        "reason": "The corner logo starts at opacity 0 only so it can fade in on load; it ends at 0.92 and is fully visible."
+      }
+    ]
+  }
+}
