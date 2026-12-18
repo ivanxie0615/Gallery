@@ -4,7 +4,7 @@ Turns a Discord channel of saved images, GIFs, videos and Pinterest links into a
 
 **Live site: [gallery-inspo.vercel.app](https://gallery-inspo.vercel.app)**
 
-[![The gallery: a screen of pink pictures on a pink background, with the lines to move between screens on the right](docs/screenshot.jpg)](https://gallery-inspo.vercel.app)
+[![The gallery: a screen of warm-toned pictures of cats, dogs and plush toys on a brown background, with the lines to move between screens on the right](docs/screenshot.jpg)](https://gallery-inspo.vercel.app)
 
 Pictures are sorted by colour, one screen at a time. Scroll, use the arrow keys, swipe, or click a line on the right to move between screens; click a picture to open it full size and download the original. Each visit opens on a random screen.
 
