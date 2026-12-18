@@ -9,6 +9,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const DAY = new Intl.DateTimeFormat("en", { day: "numeric", month: "long", year: "numeric" });
 const thumb = it => `grid/${it.id}.webp`;
 const original = it => DATA.media + it.id + it.ext;
+const clip = it => `grid/${it.id}.mp4`;
 const say = it => `${it.kind === "image" ? "Picture" : it.kind === "gif" ? "GIF" : "Video"} saved ${DAY.format(it.ts)}`;
 
 const ui = {
@@ -38,8 +39,6 @@ function applySize() {
   const s = state.size = measure();
   Object.assign(ui.win.style, { width: s.W + "px", height: s.H + "px" });
   $(".pager").style.width = s.W + "px";
-  const margin = (s.vw - s.W) / 2;
-  document.documentElement.style.setProperty("--lines-x", Math.max(10, Math.round(margin / 2 - 13)) + "px");
 }
 
 // ------------------------------------------------------------ layout
@@ -158,11 +157,18 @@ function fetchAll(from) {
 // ------------------------------------------------------------ drawing a page
 function buildTiles(page, imgs) {
   return page.tiles.map((t, i) => {
-    const img = imgs[i];
-    img.className = t.fit === "contain" ? "contain" : "";
-    const badge = t.it.kind === "video" ? el("span", { className: "badge" }, "▶") : t.it.kind === "gif" ? el("span", { className: "badge" }, "GIF") : null;
-    const tile = el("button", { className: "tile", type: "button", "aria-label": say(t.it) }, el("span", { className: "in" }, img, badge));
-    tile.style.cssText = `left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${t.it.c}`;
+    const fit = t.fit === "contain" ? "contain" : "";
+    let media = imgs[i];
+    media.className = fit;
+    if (t.it.loop) {   // GIFs and videos play silently in their box, with the still shown until they start
+      media = el("video", { className: fit, src: clip(t.it), poster: thumb(t.it), muted: true, loop: true,
+        autoplay: !calm.matches, playsInline: true, preload: "auto", disablePictureInPicture: true });
+      media.setAttribute("aria-hidden", "true");
+    }
+    const tile = el("button", { className: "tile", type: "button", "aria-label": say(t.it) }, el("span", { className: "in" }, media));
+    // on hover a tile may grow by at most 2.5px on each side, less than the gap, so it never covers a neighbor
+    const grow = 1 + 5 / Math.max(t.w, t.h);
+    tile.style.cssText = `left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--c:${t.it.c};--grow:${grow.toFixed(4)}`;
     tile.onclick = () => openBox(tile, t.it);
     tile.order = t.order;
     return tile;
@@ -180,12 +186,26 @@ function chrome() {
   ui.next.disabled = state.page >= state.pages.length - 1;
   history.replaceState(null, "", `#${state.page + 1}`);
 }
-function setBackdrop(it) {
-  const layer = el("div", { className: "layer" }, el("img", { src: thumb(it), alt: "" }));
+// average of the pictures' main colors (hue averaged around the color wheel)
+function pageColor(items) {
+  let x = 0, y = 0, s = 0, l = 0;
+  for (const it of items) {
+    const a = it.hue * Math.PI / 180, w = .05 + it.sat;
+    x += Math.cos(a) * w; y += Math.sin(a) * w; s += it.sat; l += it.lit;
+  }
+  const n = items.length || 1;
+  return { h: Math.round((Math.atan2(y, x) * 180 / Math.PI + 360) % 360), s: s / n, l: l / n };
+}
+function setBackdrop(page) {
+  const { h, s, l } = pageColor(page.items);
+  const sat = Math.round(Math.min(.85, s * 1.3) * 100), lift = Math.round(27 + l * 20);
+  const layer = el("div", { className: "layer" });
+  layer.style.background = `radial-gradient(75% 75% at 50% 50%, hsl(${h} ${sat}% ${lift}%), hsl(${h} ${Math.round(sat * .8)}% ${Math.round(lift * .45)}%) 62%, hsl(${h} ${Math.round(sat * .6)}% 6%) 100%)`;
   ui.backdrop.append(layer);
-  layer.firstChild.decode().catch(() => {}).then(() => requestAnimationFrame(() => {
+  ui.win.style.backgroundColor = `hsl(${h} ${Math.round(sat * .35)}% 7%)`;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
     layer.classList.add("on");
-    [...ui.backdrop.children].filter(x => x !== layer).forEach(x => { x.classList.remove("on"); setTimeout(() => x.remove(), 1500); });
+    [...ui.backdrop.children].filter(x => x !== layer).forEach(x => { x.classList.remove("on"); setTimeout(() => x.remove(), 1600); });
   }));
 }
 
@@ -241,7 +261,7 @@ async function go(index, { instant = false } = {}) {
     await Promise.all(tiles.map(t => strip(t, false, { duration: 560, delay: 40 + t.order * 55 + Math.random() * 90 })));
     tiles.forEach(settle);
   }
-  setBackdrop(page.items[0]);
+  setBackdrop(page);
   warmAround(index);
   state.busy = false;
   if (state.queued != null) { const q = state.queued; state.queued = null; go(q); }
@@ -257,23 +277,23 @@ function buildLines() {
   ui.lines.replaceChildren(...DATA.groups.filter((_, j) => j < state.starts.length).map((g, j) =>
     el("button", { type: "button", "aria-label": g.name, onclick: () => go(state.starts[j]) })));
 }
-let wheelSum = 0, lastWheel = 0, wheelLocked = false;
+// One flick moves one step. A trackpad keeps sending smaller and smaller amounts after a flick;
+// those are ignored, but a new flick (the amount jumps up again, or a pause) counts straight away.
+let wheelSum = 0, lastWheel = 0, lastSize = 0, coolUntil = 0;
 addEventListener("wheel", e => {
   if (!ui.box.hidden || !state.ready) return;
   e.preventDefault();
-  const now = performance.now();
-  if (now - lastWheel > 250) wheelSum = 0;
-  lastWheel = now;
-  if (wheelLocked) return;
-  const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-  wheelSum += sideways ? e.deltaX : e.deltaY;
-  if (Math.abs(wheelSum) < 40) return;
-  wheelLocked = true;
+  const now = performance.now(), sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+  const d = (sideways ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 33 : 1), size = Math.abs(d);
+  const fresh = now - lastWheel > 140 || size > lastSize * 1.6 + 4;
+  lastWheel = now; lastSize = size;
+  if (now < coolUntil && !fresh) return;
+  if (fresh) wheelSum = 0;
+  wheelSum += d;
+  if (Math.abs(wheelSum) < 12) return;
   (sideways ? stepPage : stepColor)(Math.sign(wheelSum));
   wheelSum = 0;
-  // one step per flick: unlock once the page has settled and the wheel has gone quiet
-  const unlock = () => (!state.busy && performance.now() - lastWheel > 180) ? (wheelLocked = false) : setTimeout(unlock, 60);
-  setTimeout(unlock, 250);
+  coolUntil = now + 450;
 }, { passive: false });
 
 addEventListener("keydown", e => {
@@ -400,7 +420,7 @@ async function start() {
   state.page = Math.max(0, Math.min((parseInt(location.hash.slice(1), 10) || 1) - 1, state.pages.length - 1));
   const lines = ui.lines, n = lines.children.length;
   const box = lines.getBoundingClientRect(), scale = 1.4;
-  lines.style.transform = `translate(${innerWidth / 2 - box.left - box.width / 2 + 10 * scale}px,0) scale(${scale})`;
+  lines.style.transform = `translate(${innerWidth / 2 - box.left - box.width / 2 - 10 * scale}px,0) scale(${scale})`;
   ui.pct.style.top = innerHeight / 2 + box.height * scale / 2 + 22 + "px";
 
   // first: this page and its neighbors, decoded; plus the first page of every color, downloaded

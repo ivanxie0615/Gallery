@@ -106,6 +106,16 @@ def run(lib, out, media_base):
         with Image.open(g) as im:
             gw, gh = im.size
 
+        # GIFs and videos also get a small silent looping clip, so they play on the pages
+        loop = it["kind"] in ("gif", "video")
+        if loop:
+            clip = grid / f"{hid}.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", "30", "-an",
+                            "-vf", f"scale='trunc(min({GRID_SIZE},iw)/2)*2':-2,fps=30", "-c:v", "libx264",
+                            "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(clip)],
+                           check=True)
+            grid_bytes += clip.stat().st_size
+
         # full-size original; .mov becomes .mp4 so every browser can play it
         if ext == ".mov":
             ext = ".mp4"
@@ -123,7 +133,7 @@ def run(lib, out, media_base):
         key, name, _ = family(colors[0])
         groups.setdefault(key, {"key": key, "name": name, "color": colors[0], "n": 0})["n"] += 1
         h, l, s = hls(colors[0])
-        items.append({"id": hid, "ts": it["ts"], "kind": it["kind"], "movie": movie, "ext": ext,
+        items.append({"id": hid, "ts": it["ts"], "kind": it["kind"], "movie": movie, "loop": loop, "ext": ext,
                       "a": round(gw / gh, 4), "c": colors[0], "g": key, "hue": round(h), "sat": round(s, 2), "lit": round(l, 2)})
 
     # A color with fewer than a page of pictures joins the biggest group of its family

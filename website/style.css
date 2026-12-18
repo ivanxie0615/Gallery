@@ -15,10 +15,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .backdrop { position: fixed; inset: 0; z-index: 0; background: #0b0a09; }
 .backdrop .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease; }
 .backdrop .layer.on { opacity: 1; }
-.backdrop img { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover;
-  filter: blur(80px) saturate(1.25) brightness(.38); }
-.backdrop .layer::after { content: ""; position: absolute; inset: 0;
-  background: radial-gradient(55% 50% at 50% 50%, transparent 40%, #0b0a09cc 100%); }
+
 
 /* large soft circle that follows the cursor; the window covers it, so it shows around the edges */
 .glowfield { position: fixed; left: -380px; top: -380px; width: 760px; height: 760px; z-index: 1; border-radius: 50%;
@@ -30,23 +27,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stage { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center;
   justify-content: center; pointer-events: none; }
 .window { position: relative; pointer-events: auto; border-radius: 12px; background: #0e0c0b;
-  box-shadow: 0 40px 120px #000c, 0 0 0 1px #ffffff12; }
+  box-shadow: 0 40px 120px #000c, 0 0 0 1px #ffffff12; transition: background-color 1.4s ease; }
 .window, .pager { opacity: 0; transition: opacity .5s ease; }
 .stage.ready .window, .stage.ready .pager { opacity: 1; }
 .tile { position: absolute; padding: 0; border: 0; border-radius: 5px; overflow: hidden; background: #191512;
   cursor: zoom-in; transition: scale .5s var(--ease), box-shadow .5s var(--ease); }
 .tile .in { position: absolute; inset: 0; display: block; }
-.tile img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
-.tile img.contain { object-fit: contain; }
-.tile .badge { position: absolute; top: 7px; right: 7px; padding: 3px 6px; border-radius: 4px; background: #000a;
-  font-size: .7rem; letter-spacing: .08em; line-height: 1; }
+.tile img, .tile video { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
+.tile img.contain, .tile video.contain { object-fit: contain; }
 .tile.anim { will-change: transform; }
 .tile.anim .in { will-change: transform; }
 @media (hover: hover) {
-  .tile:hover { scale: 1.075; z-index: 3;
-    box-shadow: 0 24px 60px #000c, 0 0 50px 6px color-mix(in oklab, var(--c) 50%, transparent), 0 0 0 1px #ffffff2e; }
+  .tile:hover { scale: var(--grow); z-index: 3;
+    box-shadow: 0 14px 40px #000a, 0 0 28px color-mix(in oklab, var(--c) 55%, transparent), 0 0 0 1px #ffffff33; }
 }
-.tile:focus-visible { scale: 1.075; z-index: 3; outline-offset: 0; }
+.tile:focus-visible { scale: var(--grow); z-index: 3; outline-offset: 0; }
 
 .pager { pointer-events: auto; display: flex; gap: 7px; justify-content: flex-end; margin-top: 14px; }
 .pager button { min-width: 104px; padding: 10px 16px; border-radius: 6px; border: 1px solid #ffffff17; background: #ffffff0c;
@@ -55,12 +50,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pager button:disabled { opacity: .28; cursor: default; }
 
 /* stack of lines on the left: one per color */
-.lines { position: fixed; left: var(--lines-x, 24px); top: 50%; z-index: 4; display: flex; flex-direction: column;
+.lines { position: fixed; right: 0; top: 50%; z-index: 4; display: flex; flex-direction: column;
   translate: 0 -50%; transition: transform .9s var(--ease); }
 .lines button { position: relative; display: block; width: 46px; height: 12px; padding: 0; border: 0; background: none; }
-.lines button::before { content: ""; position: absolute; left: 0; top: 5px; width: 14px; height: 1.5px; border-radius: 1px;
+.lines button::before { content: ""; position: absolute; right: 0; top: 5px; width: 14px; height: 1.5px; border-radius: 1px;
   background: #fff; opacity: .3; transition: width .4s var(--ease), opacity .4s ease, translate .4s var(--ease); }
-.lines button:hover::before { translate: 8px 0; width: 22px; opacity: .85; }
+.lines button:hover::before { translate: -8px 0; width: 22px; opacity: .85; }
 .lines button[aria-current="true"]::before { width: 26px; opacity: 1; }
 .lines.loading button { cursor: default; pointer-events: none; }
 .lines.loading button::before { width: 26px; opacity: .1; }
