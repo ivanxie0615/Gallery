@@ -13,13 +13,14 @@
 - Tested only against a fake Discord (`tests/`). Not yet confirmed on real Discord or Pinterest.
 - Code is in the private repo github.com/ivanxie0615/Gallery (branch `main`). Folder renamed from inspo-gallery to Gallery; nothing depended on the old name.
 - Done: real channel imported and reviewed (numbers under Hosting the media).
-- Not started: Vercel hosting, the new website design.
+- Website design: built from the owner's inspiration video (bento tile grid in a dark window, page colors taken from the pictures, tiles collapse into strips between pages, curtain wipe into a full-picture view). Pages group kept items by main color, 5 per page. Source in `website/` (index.html, style.css, app.js); `build_website.py` writes the generated `website/data.js`, `website/grid/`, `website/media/` (all gitignored). Preview: `python3 -m http.server 8790 --bind 127.0.0.1 --directory website`.
+- Not started: Vercel hosting.
 
 ## Next steps
 1. Done: real import and review. 120 downloads failed, all previews of deleted pages; no code change needed.
 2. Done: private GitHub repo. Before every commit, check `git status`: nothing from `gallery-library/` may be staged.
 3. Done: measured; hosting direction chosen (see below).
-4. Design the public website. The owner wants a DIFFERENT look from `app.html` and will bring inspiration. Ask for it before designing. Build it separately so the review tool is unaffected.
+4. Website design: first version built in `website/`; owner still to give feedback. Rebuild after every review change with `python3 build_website.py`.
 5. Deploy on Vercel.
 
 ## Rules

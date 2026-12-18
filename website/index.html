@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Inspo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Allura&family=Outfit:wght@300;400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+
+<header class="bar">
+  <h1 class="brand">Inspo</h1>
+  <nav class="swatches" aria-label="Jump to a color"></nav>
+  <div class="tools">
+    <label class="search"><span class="sr">Search</span>
+      <input type="search" placeholder="Search: pink, gif, 2024…" autocomplete="off" spellcheck="false"></label>
+    <label class="sort"><span class="sr">Sort</span>
+      <select><option value="color">By color</option><option value="new">Newest first</option><option value="old">Oldest first</option></select></label>
+  </div>
+</header>
+
+<main class="window">
+  <section class="board" aria-live="polite">
+    <article class="tile hero"><button class="ph" data-slot="0"></button>
+      <div class="caption"><p class="script"></p><h2 class="title"></h2><p class="sub"></p></div></article>
+    <article class="tile text"><h3></h3><p></p></article>
+    <article class="tile photo p1"><button class="ph" data-slot="1"></button></article>
+    <article class="tile color c1"><h4>Palette</h4><ul class="chips"></ul></article>
+    <article class="tile photo p2"><button class="ph" data-slot="2"></button></article>
+    <article class="tile color c2"><h4>Saved</h4><p></p></article>
+    <article class="tile photo p3"><button class="ph" data-slot="3"></button></article>
+    <article class="tile color c3"><h4>On this page</h4><p></p><button class="ph" data-slot="4"></button></article>
+    <button class="tile btn open">Open collection</button>
+    <div class="tile navs"><button class="btn prev">Previous</button><button class="btn next">Next</button></div>
+  </section>
+
+  <section class="detail" hidden aria-label="Picture">
+    <div class="stage"><div class="blur"></div><div class="media"></div></div>
+    <aside class="cards">
+      <div class="card"><h5>Saved</h5><p class="d-date"></p></div>
+      <div class="card"><h5>Colors</h5><ul class="chips d-colors"></ul></div>
+      <div class="card"><h5>Size</h5><p class="d-size"></p></div>
+      <div class="card d-tagcard"><h5>Tags</h5><p class="d-tags"></p></div>
+      <a class="card btn full" target="_blank" rel="noopener">Open full size</a>
+    </aside>
+    <div class="d-caption"><p class="script"></p><h2 class="title"></h2>
+      <div class="dots"><button class="arrow d-prev" aria-label="Previous picture">‹</button><span class="dotrow"></span><button class="arrow d-next" aria-label="Next picture">›</button></div></div>
+    <button class="close" aria-label="Back to the page">×</button>
+  </section>
+
+  <div class="curtain" aria-hidden="true"></div>
+</main>
+
+<p class="hint">← → to turn pages · Esc to go back</p>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

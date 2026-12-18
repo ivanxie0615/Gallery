@@ -11,3 +11,7 @@ node_modules/
 .vercel/
 .next/
 .DS_Store
+# Website pictures and data are made by build_website.py from the private library
+website/data.js
+website/grid/
+website/media/
