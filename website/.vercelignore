@@ -1,0 +1,4 @@
+media/
+.DS_Store
+.env*
+.vercel
