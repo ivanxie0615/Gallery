@@ -82,9 +82,10 @@ function paginate() {
   }
 
   const byGroup = new Map();
+  for (const it of DATA.items) it.mix ??= Math.random();
   for (const it of DATA.items) (byGroup.get(it.g) || byGroup.set(it.g, []).get(it.g)).push(it);
   for (const g of DATA.groups) {
-    const list = (byGroup.get(g.key) || []).sort((x, y) => x.lit - y.lit || x.hue - y.hue);
+    const list = (byGroup.get(g.key) || []).sort((x, y) => x.mix - y.mix);
     if (!list.length) continue;
     starts.push(pages.length);
     let i = 0;
@@ -180,7 +181,6 @@ function groupIndex(i) {
 }
 function chrome() {
   [...ui.lines.children].forEach((b, j) => b.setAttribute("aria-current", String(j === state.page)));
-  history.replaceState(null, "", `#${state.page + 1}`);
 }
 // average of the pictures' main colors (hue averaged around the color wheel)
 function pageColor(items) {
@@ -387,7 +387,7 @@ ui.dl.onclick = async () => {
     const res = await fetch(original(it));
     if (!res.ok) throw new Error(res.status);
     const url = URL.createObjectURL(await res.blob());
-    const a = el("a", { href: url, download: `inspo-${it.id}${it.ext}` });
+    const a = el("a", { href: url, download: `gallery-${it.id}${it.ext}` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch {
@@ -412,10 +412,10 @@ addEventListener("resize", () => {
 // then the first screen arrives the same way as switching lines
 async function start() {
   applySize(); paginate(); buildLines();
-  state.page = Math.max(0, Math.min((parseInt(location.hash.slice(1), 10) || 1) - 1, state.pages.length - 1));
+  state.page = Math.floor(Math.random() * state.pages.length);   // every visit opens on a random screen
   const first = warmPage(state.pages[state.page]);
   warmAround(state.page);
-  requestAnimationFrame(() => { ui.lines.classList.add("shown"); $(".stage").classList.add("ready"); });
+  requestAnimationFrame(() => { ui.lines.classList.add("shown"); $(".logo").classList.add("shown"); $(".stage").classList.add("ready"); });
   await Promise.all([Promise.race([first, wait(15000)]), wait(calm.matches ? 0 : 750)]);
   state.ready = true;
   const i = state.page;

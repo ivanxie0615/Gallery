@@ -1,4 +1,4 @@
-# Inspo gallery
+# Gallery
 
 Turns a Discord channel of saved images, GIFs, videos and Pinterest links into a gallery website.
 
